@@ -1,0 +1,61 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-cross:
+    name: Linux -> Windows (MinGW-w64 cross)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        triplet: [x86_64-w64-mingw32, i686-w64-mingw32]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DMINGW_TRIPLET=${{ matrix.triplet }}
+          cmake --build build
+      - name: Check manifest is embedded
+        run: strings build/assm-tunnel.exe | grep -q requireAdministrator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assm-tunnel-${{ matrix.triplet }}
+          path: build/assm-tunnel.exe
+
+  windows-mingw:
+    name: Windows native (MinGW-w64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        env:
+          CC: gcc
+        run: |
+          cmake -S . -B build -G Ninja
+          cmake --build build
+      - name: Smoke test
+        shell: bash
+        run: ./build/assm-tunnel.exe help | head -5
+
+  windows-msvc:
+    name: Windows native (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+      - name: Smoke test
+        run: .\build\Release\assm-tunnel.exe help
