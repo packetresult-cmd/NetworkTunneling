@@ -1,0 +1,16 @@
+/* commands.h - 사용자 명령 */
+#ifndef ASSM_COMMANDS_H
+#define ASSM_COMMANDS_H
+
+int cmd_install_wireguard(void);
+int cmd_vps_setup(void);
+int cmd_vps_status(void);
+int cmd_vps_uninstall(void);
+int cmd_gamepc_install(void);
+int cmd_gamepc_up(void);
+int cmd_gamepc_down(void);
+int cmd_gamepc_status(void);
+int cmd_gamepc_uninstall(void);
+int cmd_verify(void);
+
+#endif
