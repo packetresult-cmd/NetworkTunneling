@@ -3,6 +3,11 @@
 기존 PowerShell 스크립트 5종(`vps-setup`, `vps-uninstall`, `gamepc-tunnel`, `gamepc-uninstall`, `verify`)을
 하나의 **관리자 권한 자동 실행** C 프로그램으로 합친 도구입니다. WireGuard 가 없으면 **자동 설치**합니다.
 
+## 문서
+
+- [빌드 가이드 (Linux / Windows)](docs/BUILD.md)
+- [사용 가이드 (빌드된 exe 사용법)](docs/USAGE.md)
+
 ## 소스 구성 (src/)
 
 `main.c` 진입점 · `cli.c`/`menu.c` 옵션·메뉴 · `cmd_*.c` 명령별 구현 · `wireguard.c` 설치/키 · `service.c` 터널 서비스 · `netcfg.c` 방화벽/포워딩 · `http.c` WinHTTP · `process.c` 프로세스/PowerShell · `console.c` 콘솔 · `fsutil.c`/`textutil.c` 유틸 · `admin.c` 권한. 각 `.h` 에 공개 함수가 정리되어 있고 `assm.h` 가 전부 포함합니다.
