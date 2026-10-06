@@ -89,3 +89,12 @@ jobs:
         run: .\build\Release\assm-tunnel.exe help
       - name: vps-check (real PowerShell, must pass for both 32- and 64-bit exe)
         run: .\build\Release\assm-tunnel.exe vps-check
+      - name: Evidence - Get-NetNat in 64-bit vs 32-bit (SysWOW64) Windows PowerShell
+        if: matrix.arch == 'x64'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Write-Host "--- 64-bit PowerShell"
+          try { Get-NetNat | Out-Null; Write-Host "Get-NetNat: OK" } catch { Write-Host "Get-NetNat FAILED: $($_.FullyQualifiedErrorId) / $($_.Exception.Message)" }
+          Write-Host "--- 32-bit PowerShell (SysWOW64)"
+          & "$env:windir\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "try { Get-NetNat | Out-Null; 'Get-NetNat: OK' } catch { 'Get-NetNat FAILED: ' + `$_.FullyQualifiedErrorId + ' / ' + `$_.Exception.Message }"
