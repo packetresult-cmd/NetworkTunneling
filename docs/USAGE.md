@@ -112,19 +112,20 @@ VPS 를 먼저 지우면 게임 PC 의 인터넷이 끊깁니다. 프로그램�
 ## 문제 해결
 
 ### 잘못된 클래스입니다 (오류 0x80041010)
-Windows VPS 에서 `vps-setup` 중 `잘못된 클래스입니다`(영문 `Invalid class`)가 나오면, 그 Windows 에 **WinNAT 의 WMI 클래스(`MSFT_NetNat`)가 없다**는 뜻입니다.
-`Get-NetNat`/`New-NetNat` 이 쓰는 클래스인데, NAT 기능을 제공하는 Windows 기능(Hyper-V 등)이 없는 에디션/VPS 이미지이거나 WMI 저장소가 손상된 경우에 발생한다고 알려져 있습니다.
-(이전 버전은 이 오류를 점검 단계에서 놓치고 터널을 먼저 설치한 뒤 NAT 단계에서 실패했습니다. 지금은 `vps-check`/`vps-setup` 이 **아무것도 바꾸기 전에** 감지하고 안내합니다.)
+`vps-setup`/`vps-check` 중 `잘못된 클래스입니다`(영문 `Invalid class`)가 나오면 PowerShell 이 WMI 클래스(`MSFT_NetNat` 등)를 찾지 못한 것입니다.
+**같은 PC 의 관리자 PowerShell 에서 `Get-NetNat` 이 잘 되는데 이 프로그램에서만 난다면 "기능이 없는 Windows" 가 아니라 실행 환경 문제**입니다. 가능한 원인 순서:
 
-해결 방법 (권장 순):
-1. **Linux VPS 로 옮겨서 같은 명령 실행** — iptables 를 쓰므로 이 문제가 없습니다. (`assm-tunnel vps-check` → `vps-setup`)
-2. Hyper-V 기능 설치 후 재부팅 후 재시도 (VPS 가 중첩 가상화를 지원해야 합니다):
-   - Windows Server: `Install-WindowsFeature Hyper-V -IncludeManagementTools`
-   - Windows 10/11: `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All`
-3. WMI 저장소 복구 (마지막 수단, WMI 데이터가 초기화됨). 관리자 cmd: `net stop winmgmt /y` → `winmgmt /salvagerepository` → `winmgmt /resetrepository` → 재부팅.
+1. **32비트 프로세스/32비트 PowerShell** — 64비트 Windows 의 NetNat/NetTCPIP WMI 공급자는 64비트 전용이라 32비트 PowerShell 에서는 이 오류가 납니다.
+   32비트 빌드(`i686`)를 쓰면 `System32` 가 `SysWOW64` 로 리디렉션되어 32비트 PowerShell 이 뜨던 것이 원인입니다. **현재 버전은 32비트 프로세스에서도 64비트 PowerShell(`Sysnative`)을 띄웁니다.** 그래도 64비트 Windows 에서는 **x86_64 빌드를 쓰세요.**
+   확인 방법(관리자 PowerShell): `& "$env:windir\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -Command Get-NetNat` → 이게 `잘못된 클래스입니다` 이고 일반 `Get-NetNat` 은 된다면 이 원인입니다.
+2. **PSModulePath 오염** — PowerShell 7/MSYS2 등에서 실행하면 부모 셸의 모듈 경로가 5.1 로 전달됩니다. 현재 버전은 시스템 기본 경로로 초기화해서 PowerShell 을 실행합니다.
+3. **그 Windows 에 WinNAT 이 없음** — NAT 를 제공하는 기능(Hyper-V 등)이 없는 에디션/VPS 이미지. 관리자 PowerShell 에서도 `Get-NetNat` 이 같은 오류를 냅니다.
+   - Hyper-V 설치 후 재부팅 (Server: `Install-WindowsFeature Hyper-V -IncludeManagementTools`, Windows 10/11: `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All`)
+   - 또는 **Linux VPS** 에서 같은 명령 실행 (`assm-tunnel vps-check` → `vps-setup`, iptables 기반이라 WinNAT 이 필요 없음)
+4. **WMI 저장소 손상** — 마지막 수단(WMI 데이터가 초기화됨). 관리자 cmd: `net stop winmgmt /y` → `winmgmt /salvagerepository` → `winmgmt /resetrepository` → 재부팅.
 
-이미 이전 버전으로 `vps-setup` 을 하다가 실패했다면 일부(터널/포워딩)가 적용된 상태입니다: `assm-tunnel.exe vps-uninstall -force` 로 되돌린 뒤 다시 시도하세요.
-방화벽/라우트 쪽 클래스(`MSFT_NetFirewallRule`, `MSFT_NetRoute` 등)가 잘못된 경우도 같은 방식(WMI 복구 또는 Linux VPS)으로 해결합니다.
+`vps-check` 는 실패할 때 **진단 정보**(PowerShell 버전, 64비트 프로세스 여부, 실제 오류 메시지)를 함께 출력합니다. 원인을 모르겠으면 그 출력을 그대로 알려주세요.
+이전 버전으로 `vps-setup` 을 하다 실패했다면 일부(터널/포워딩)가 적용된 상태입니다: `assm-tunnel.exe vps-uninstall -force` 로 되돌린 뒤 다시 시도하세요.
 
 ### Linux 관련
 - **`iptables nat 테이블을 쓸 수 없습니다`**: 컨테이너/OpenVZ 등 제한된 VPS 는 NAT 모듈이 없을 수 있습니다. KVM 기반 VPS 를 쓰세요.

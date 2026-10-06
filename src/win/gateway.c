@@ -16,7 +16,10 @@ static const char PREFLIGHT_PS[] =
     "$m=\"$($_.FullyQualifiedErrorId) $($_.Exception.Message)\";"
     "if($m -match '80041010|InvalidClass|Invalid class'){\"$n=INVALID_CLASS\"}"
     "elseif($m -match 'NotFound|ObjectNotFound|No MSFT_'){\"$n=OK\"}"
-    "else{\"$n=ERROR\"}}};"
+    "else{\"$n=ERROR\"};"
+    "if($m -notmatch 'NotFound|ObjectNotFound|No MSFT_'){\"Msg_$n=$($_.Exception.Message) [$($_.FullyQualifiedErrorId)]\"}}};"
+    "\"Diag=PS $($PSVersionTable.PSVersion) / 64bit-process=$([Environment]::Is64BitProcess) / 64bit-OS=$([Environment]::Is64BitOperatingSystem) / "
+    "arch=$env:PROCESSOR_ARCHITECTURE,$env:PROCESSOR_ARCHITEW6432\";"
     "T 'NetNat' {Get-NetNat};"
     "T 'NetFirewall' {Get-NetFirewallRule -DisplayName 'assm-preflight-none'};"
     "T 'NetRoute' {Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0'};"
@@ -24,33 +27,43 @@ static const char PREFLIGHT_PS[] =
     "$o=@(Get-NetNat -ErrorAction SilentlyContinue | Where-Object Name -ne '" NAT_NAME "');"
     "if($o.Count){\"OtherNat=\"+($o.Name -join ',')}";
 
-static void print_winnat_help(void)
+/* 점검 출력에서 "Diag=" / "Msg_" 줄을 그대로 보여준다 (사용자가 붙여넣어 문의할 수 있게) */
+static void print_diag(const char *out)
 {
-    say(C_YELLOW,
-        "\nWinNAT(WMI 클래스 MSFT_NetNat)을 이 Windows 에서 쓸 수 없습니다. (오류 0x80041010 \"잘못된 클래스입니다\")\n"
-        "  흔한 원인: ① NAT 를 제공하는 Windows 기능(Hyper-V 등)이 없는 에디션/VPS 이미지  ② WMI 저장소 손상\n"
-        "  해결 방법:\n"
-        "   A) Linux VPS 에서 이 프로그램으로 vps-setup 을 실행하세요. (iptables 기반이라 이 문제가 없습니다. 권장)\n"
-        "   B) Hyper-V 기능을 설치하고 재부팅한 뒤 다시 시도 (VPS 가 중첩 가상화를 지원해야 합니다):\n"
-        "        Install-WindowsFeature Hyper-V -IncludeManagementTools   (Server)\n"
-        "        Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All   (Windows 10/11)\n"
-        "   C) WMI 저장소 복구 (관리자 cmd, WMI 데이터가 초기화되므로 마지막 수단):\n"
-        "        net stop winmgmt /y && winmgmt /salvagerepository && winmgmt /resetrepository  → 재부팅\n"
-        "  아직 아무것도 설치/변경하지 않았습니다.\n");
+    char line[512];
+    const char *p = out;
+    pf("  진단 정보:\n");
+    pf("    assm-tunnel: %d비트 빌드\n", (int)(sizeof(void *) * 8));
+    while (*p) {
+        size_t n = strcspn(p, "\r\n");
+        if (n >= sizeof line) n = sizeof line - 1;
+        memcpy(line, p, n);
+        line[n] = 0;
+        if (!strncmp(line, "Diag=", 5)) pf("    %s\n", line + 5);
+        else if (!strncmp(line, "Msg_", 4)) pf("    %s\n", line);
+        p += n;
+        while (*p == '\r' || *p == '\n') p++;
+    }
 }
 
-static void print_wmi_help(const char *which)
+static void print_wmi_help(const char *which, const char *out)
 {
     say(C_YELLOW,
-        "\nWMI 클래스(%s)를 사용할 수 없습니다. (\"잘못된 클래스입니다\" / 0x80041010)\n"
-        "  WMI 저장소가 손상된 경우가 많습니다. 관리자 cmd 에서:\n"
-        "    net stop winmgmt /y && winmgmt /salvagerepository && winmgmt /resetrepository  → 재부팅\n"
-        "  또는 Linux VPS 에서 이 프로그램을 쓰세요. 아직 아무것도 설치/변경하지 않았습니다.\n", which);
+        "\nPowerShell 에서 WMI 클래스(%s)를 쓸 수 없습니다. (오류 0x80041010 \"잘못된 클래스입니다\")\n"
+        "  이 오류는 \"그 Windows 에 기능이 없다\"는 뜻일 수도 있지만, 같은 PC 의 관리자 PowerShell 에서는 되는데 이 프로그램에서만 난다면 실행 환경 문제입니다.\n"
+        "  확인: 관리자 PowerShell(64비트)에서 `Get-NetNat` 이 되는지 보세요.\n"
+        "   - 되는데 여기서만 실패 → 아래 '진단 정보'(64bit-process 값 등)를 알려주세요. (32비트 프로세스/32비트 PowerShell 에서는 NetNat 등이 이 오류를 냅니다)\n"
+        "   - 거기서도 실패 → ① NAT 기능이 없는 Windows 에디션/VPS 이미지  ② WMI 저장소 손상\n"
+        "       · Hyper-V 설치 후 재부팅 (Server: Install-WindowsFeature Hyper-V -IncludeManagementTools)\n"
+        "       · WMI 복구(마지막 수단, WMI 데이터 초기화): net stop winmgmt /y && winmgmt /salvagerepository && winmgmt /resetrepository → 재부팅\n"
+        "       · 또는 Linux VPS 에서 같은 프로그램으로 vps-setup (iptables 기반)\n"
+        "  아직 아무것도 설치/변경하지 않았습니다.\n", which);
+    print_diag(out);
 }
 
 BOOL gateway_preflight(BOOL install_missing)
 {
-    char out[1024];
+    char out[2048];
     BOOL ok = TRUE;
     (void)install_missing;
 
@@ -62,12 +75,13 @@ BOOL gateway_preflight(BOOL install_missing)
         say(C_RED, "네트워크 cmdlet 점검 결과를 받지 못했습니다. PowerShell 5.1 이상과 NetNat/NetSecurity 모듈이 필요합니다.\n");
         return FALSE;
     }
-    if (strstr(out, "NetNat=INVALID_CLASS")) { print_winnat_help(); return FALSE; }
-    if (strstr(out, "NetFirewall=INVALID_CLASS")) { print_wmi_help("MSFT_NetFirewallRule"); return FALSE; }
-    if (strstr(out, "NetRoute=INVALID_CLASS")) { print_wmi_help("MSFT_NetRoute"); return FALSE; }
-    if (strstr(out, "NetIPInterface=INVALID_CLASS")) { print_wmi_help("MSFT_NetIPInterface"); return FALSE; }
+    if (strstr(out, "NetNat=INVALID_CLASS")) { print_wmi_help("MSFT_NetNat / WinNAT", out); return FALSE; }
+    if (strstr(out, "NetFirewall=INVALID_CLASS")) { print_wmi_help("MSFT_NetFirewallRule", out); return FALSE; }
+    if (strstr(out, "NetRoute=INVALID_CLASS")) { print_wmi_help("MSFT_NetRoute", out); return FALSE; }
+    if (strstr(out, "NetIPInterface=INVALID_CLASS")) { print_wmi_help("MSFT_NetIPInterface", out); return FALSE; }
     if (strstr(out, "NetNat=ERROR") || strstr(out, "NetFirewall=ERROR") || strstr(out, "NetRoute=ERROR") || strstr(out, "NetIPInterface=ERROR")) {
-        say(C_RED, "네트워크 cmdlet 점검이 실패했습니다:\n%s\n", out);
+        say(C_RED, "네트워크 cmdlet 점검이 실패했습니다.\n");
+        print_diag(out);
         ok = FALSE;
     }
     {
@@ -75,10 +89,14 @@ BOOL gateway_preflight(BOOL install_missing)
         if (p) {
             char names[256];
             snprintf(names, sizeof names, "%s", p + 9);
-            trim(names);
+            names[strcspn(names, "\r\n")] = 0;
             say(C_RED, "다른 NAT 네트워크가 이미 있습니다(%s). WinNAT 은 하나만 지원하므로 먼저 정리하세요.\n", names);
             ok = FALSE;
         }
+    }
+    if (ok) {
+        const char *d = strstr(out, "Diag=");
+        if (d) { char line[300]; size_t n = strcspn(d + 5, "\r\n"); if (n >= sizeof line) n = sizeof line - 1; memcpy(line, d + 5, n); line[n] = 0; pf("  PowerShell 환경: %s\n", line); }
     }
     return ok;
 }

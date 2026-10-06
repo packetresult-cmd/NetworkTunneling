@@ -82,12 +82,29 @@ static BOOL b64(const unsigned char *d, size_t n, char *o)
     return TRUE;
 }
 
+/* 실행할 powershell.exe 경로.
+ * 64비트 Windows 에서 이 프로그램이 32비트(i686 빌드)이면 System32 가 SysWOW64 로 리디렉션되어 "32비트 PowerShell" 이 뜨는데,
+ * 32비트 PowerShell 에서는 NetNat/NetTCPIP 등 64비트 WMI 공급자 클래스가 없어 "잘못된 클래스입니다(0x80041010)" 가 난다.
+ * 그래서 32비트 프로세스는 Sysnative(= 진짜 System32) 경로로 64비트 PowerShell 을 띄운다. */
+static void powershell_path(char *out, size_t sz)
+{
+    char root[MAX_PATH], sn[MAX_PATH];
+    BOOL wow = FALSE;
+    if (!GetEnvironmentVariableA("SystemRoot", root, sizeof root)) strcpy(root, "C:\\Windows");
+    snprintf(out, sz, "%s\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", root);
+    IsWow64Process(GetCurrentProcess(), &wow);
+    if (wow) {
+        snprintf(sn, sizeof sn, "%s\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe", root);
+        if (GetFileAttributesA(sn) != INVALID_FILE_ATTRIBUTES) snprintf(out, sz, "%s", sn);
+    }
+}
+
 /* PowerShell 스크립트를 -EncodedCommand 로 실행(따옴표 문제 회피). 메시지는 ASCII 로 유지할 것. 성공=TRUE */
 BOOL ps(const char *script, char *out, size_t outsz)
 {
     static char wrapped[16384];
     wchar_t *w;
-    char *enc, *cmd, root[MAX_PATH];
+    char *enc, *cmd, pshell[MAX_PATH];
     int wl;
     DWORD code = 1;
     BOOL ok;
@@ -95,6 +112,8 @@ BOOL ps(const char *script, char *out, size_t outsz)
     snprintf(wrapped, sizeof wrapped,
              "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
              "try{[Console]::OutputEncoding=(New-Object System.Text.UTF8Encoding($false))}catch{};"
+             /* PowerShell 7 / MSYS2 등 부모 셸이 물려준 PSModulePath 가 5.1 의 모듈 로딩을 방해하지 않게 시스템 기본값으로 */
+             "$m=[Environment]::GetEnvironmentVariable('PSModulePath','Machine');if($m){$env:PSModulePath=$m};"
              "try{%s}catch{[Console]::Out.WriteLine($_.Exception.Message);exit 1}", script);
     wl = MultiByteToWideChar(CP_UTF8, 0, wrapped, -1, NULL, 0);
     w = (wchar_t *)malloc((size_t)wl * sizeof(wchar_t));
@@ -104,10 +123,9 @@ BOOL ps(const char *script, char *out, size_t outsz)
     MultiByteToWideChar(CP_UTF8, 0, wrapped, -1, w, wl);
     b64((const unsigned char *)w, (size_t)(wl - 1) * sizeof(wchar_t), enc);
 
-    if (!GetEnvironmentVariableA("SystemRoot", root, sizeof root)) strcpy(root, "C:\\Windows");
+    powershell_path(pshell, sizeof pshell);
     snprintf(cmd, (size_t)wl * 4 + 600,
-             "\"%s\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive "
-             "-ExecutionPolicy Bypass -EncodedCommand %s", root, enc);
+             "\"%s\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand %s", pshell, enc);
     ok = run(cmd, NULL, out, outsz, &code) && code == 0;
     free(w); free(enc); free(cmd);
     return ok;

@@ -12,8 +12,8 @@ WireGuard 가 없으면 **자동 설치**하며, 권한이 부족하면 **자동
 | 터널 | WireGuard 터널 서비스 | `wg-quick@<이름>` (systemd) |
 | 방화벽 | Windows 방화벽 | ufw / firewalld (활성일 때) |
 
-> Windows VPS 에서 `vps-setup` 이 **"잘못된 클래스입니다"(0x80041010)** 로 실패하면 그 Windows 에 WinNAT 이 없는 것입니다.
-> `vps-check` 가 설치 전에 이를 알려주고, **Linux VPS 사용을 권장**합니다. 자세한 내용은 [사용 가이드](docs/USAGE.md#잘못된-클래스입니다-오류-0x80041010).
+> Windows 에서 `vps-setup` 이 **"잘못된 클래스입니다"(0x80041010)** 로 실패하면: 32비트 빌드/32비트 PowerShell, PSModulePath 오염, WinNAT 부재, WMI 손상 중 하나입니다.
+> **64비트 Windows 에서는 x86_64 빌드를 쓰세요.** `vps-check` 가 설치 전에 점검하고 진단 정보를 출력합니다. 자세한 내용은 [사용 가이드](docs/USAGE.md#잘못된-클래스입니다-오류-0x80041010).
 
 ## 문서
 - [빌드 가이드 (Linux / Windows)](docs/BUILD.md)
