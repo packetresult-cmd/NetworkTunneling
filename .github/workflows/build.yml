@@ -73,13 +73,19 @@ jobs:
         run: ./build/assm-tunnel.exe vps-check
 
   windows-msvc:
-    name: Windows native (MSVC)
+    name: Windows native (MSVC ${{ matrix.arch }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, Win32]     # Win32 = 32비트 exe: 64비트 PowerShell(Sysnative)로 vps-check 가 통과해야 한다
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          cmake -S . -B build -A x64
+          cmake -S . -B build -A ${{ matrix.arch }}
           cmake --build build --config Release
       - name: Smoke test
         run: .\build\Release\assm-tunnel.exe help
+      - name: vps-check (real PowerShell, must pass for both 32- and 64-bit exe)
+        run: .\build\Release\assm-tunnel.exe vps-check
