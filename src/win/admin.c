@@ -1,4 +1,4 @@
-/* admin.c
+/* win/admin.c
  * 관리자 권한 확인과 runas 재실행.
  */
 #include "assm.h"
@@ -17,11 +17,12 @@ BOOL is_admin(void)
 }
 
 /* 매니페스트(requireAdministrator)가 무시된 경우를 위한 보조 수단: runas 로 자기 자신을 다시 실행 */
-BOOL relaunch_elevated(void)
+BOOL relaunch_elevated(int argc, char **argv)
 {
     char exe[MAX_PATH], params[2048];
     const char *cl = GetCommandLineA();
     SHELLEXECUTEINFOA sei;
+    (void)argc; (void)argv;
     if (*cl == '"') { cl++; while (*cl && *cl != '"') cl++; if (*cl) cl++; }
     else while (*cl && *cl != ' ') cl++;
     while (*cl == ' ') cl++;
@@ -34,4 +35,9 @@ BOOL relaunch_elevated(void)
     sei.lpParameters = params;
     sei.nShow = SW_SHOWNORMAL;
     return ShellExecuteExA(&sei);
+}
+
+const char *admin_hint(void)
+{
+    return "관리자 권한이 필요합니다. '관리자 권한으로 실행' 하세요.";
 }

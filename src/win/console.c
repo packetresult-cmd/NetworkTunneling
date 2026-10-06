@@ -1,5 +1,5 @@
-/* console.c
- * UTF-8 콘솔 입출력(색상, 질문/확인, 종료 시 일시정지).
+/* win/console.c
+ * Windows UTF-8 콘솔 입출력(색상, 질문, 종료 시 일시정지).
  */
 #include "assm.h"
 
@@ -40,27 +40,6 @@ void say(int color, const char *fmt, ...)
     if (g_con) SetConsoleTextAttribute(g_out, C_DEF);
 }
 
-#define pf(...)    say(C_DEF, __VA_ARGS__)
-#define step(...)  do { say(C_CYAN, "==> " __VA_ARGS__); pf("\n"); } while (0)
-
-void warn(const char *fmt, ...)
-{
-    char b[2048];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(b, sizeof b, fmt, ap);
-    va_end(ap);
-    say(C_YELLOW, "경고: %s\n", b);
-}
-
-void trim(char *s)
-{
-    size_t n = strlen(s), a = 0;
-    while (n && (s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = 0;
-    while (s[a] == ' ' || s[a] == '\t') a++;
-    if (a) memmove(s, s + a, strlen(s + a) + 1);
-}
-
 void ask(const char *prompt, const char *def, char *out, size_t sz)
 {
     char line[512] = "";
@@ -79,12 +58,7 @@ void ask(const char *prompt, const char *def, char *out, size_t sz)
     snprintf(out, sz, "%s", (*line || !def) ? line : def);
 }
 
-BOOL confirm(const char *prompt)
-{
-    char a[16];
-    ask(prompt, NULL, a, sizeof a);
-    return a[0] == 'y' || a[0] == 'Y';
-}
+
 void pause_if_own_console(void)
 {
     DWORD pids[2];

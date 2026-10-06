@@ -3,6 +3,7 @@
 #define ASSM_TEXTUTIL_H
 #include "common.h"
 
+void trim(char *s);                 /* 앞뒤 공백/개행 제거 */
 BOOL valid_ip(const char *s);
 BOOL valid_subnet(const char *s);
 BOOL valid_dns(const char *s);

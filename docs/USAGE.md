@@ -1,4 +1,4 @@
-# 사용 가이드 (assm-tunnel.exe)
+# 사용 가이드 (assm-tunnel / assm-tunnel.exe)
 
 ARK 서버를 집 PC(게임 PC)에서 돌리면서 **외부 공개 IP는 VPS(Azure Windows)** 로 보이게 하는 WireGuard 전체 터널 도구입니다.
 
@@ -7,8 +7,10 @@ ARK 서버를 집 PC(게임 PC)에서 돌리면서 **외부 공개 IP는 VPS(Azu
                               게임 PC의 모든 IPv4 트래픽도 VPS 를 거쳐 나감
 ```
 
-- 두 PC 모두 **Windows**, **관리자 권한**이 필요합니다. exe 를 실행하면 UAC 창이 자동으로 뜹니다.
-- WireGuard 가 없으면 프로그램이 **자동 설치**합니다(공식 MSI, 서명 검증). 인터넷 연결이 필요합니다.
+- VPS 와 게임 PC 는 **Windows 든 Linux 든 상관없습니다**(서로 달라도 됨). 이 문서의 명령은 두 OS 에서 같고, 실행 파일 이름만 다릅니다: Windows `assm-tunnel.exe`, Linux `assm-tunnel`.
+- 관리자 권한이 필요합니다. Windows 는 UAC 창이 자동으로 뜨고, Linux 는 root 가 아니면 `sudo` 로 자동 재실행합니다.
+- WireGuard 가 없으면 프로그램이 **자동 설치**합니다(Windows: 공식 MSI + 서명 검증, Linux: 배포판 패키지). 인터넷 연결이 필요합니다.
+- **VPS 는 Linux 를 권장**합니다. Windows VPS 는 WinNAT 이 없는 이미지에서 `잘못된 클래스입니다` 오류가 날 수 있습니다(아래 문제 해결).
 - 빌드 방법은 [BUILD.md](BUILD.md) 를 보세요.
 
 ## 실행 방법
@@ -19,21 +21,24 @@ ARK 서버를 집 PC(게임 PC)에서 돌리면서 **외부 공개 IP는 VPS(Azu
 
 ## 전체 흐름
 
-### 1단계 — VPS (Azure Windows) 에서
+### 1단계 — VPS 에서
 ```
-assm-tunnel.exe vps-setup
+assm-tunnel vps-check      # 설치 전 점검 (시스템을 바꾸지 않음). Windows VPS 는 꼭 먼저 실행하세요
+assm-tunnel vps-setup
 ```
-수행 내용: WireGuard 서버 터널(`assm-gw`, 10.8.0.1), IP 포워딩, WinNAT(SNAT + 게임 포트 DNAT → 10.8.0.2), 방화벽, 키 생성, 게임 PC용 설정 파일 생성.
+수행 내용: WireGuard 서버 터널(`assm-gw`, 10.8.0.1), IP 포워딩, NAT(SNAT + 게임 포트 DNAT → 10.8.0.2), 방화벽, 키 생성, 게임 PC용 설정 파일 생성.
+Windows 는 WinNAT, Linux 는 iptables(`MASQUERADE` + `DNAT`)를 씁니다. Linux 에서는 규칙이 터널 설정의 `PostUp/PostDown` 에 들어가 재부팅 후에도 자동 복구되고, 제거하면 함께 사라집니다.
+Linux 에서 인터넷 쪽 인터페이스를 자동 감지하지 못하면 `-ext-iface eth0` 처럼 지정하세요.
 
 공인 IP 는 Azure 메타데이터로 자동 감지합니다. 안 되면 `-public-ip 20.1.2.3` 으로 지정하세요.
 포트를 바꾸려면: `-udp 7777,7778,27015 -tcp 27020 -wg-port 51820`
 
-그다음 **Azure 포털 → VM → 네트워킹 → 인바운드 포트 규칙**에서 UDP `51820` 과 게임 UDP 포트(기본 7777, 7778, 27015)를 허용하세요. (프로그램이 끝날 때 목록을 다시 알려줍니다.)
+그다음 클라우드 방화벽(**Azure 포털 → VM → 네트워킹 → 인바운드 포트 규칙**, AWS 보안 그룹 등)에서 UDP `51820` 과 게임 UDP 포트(기본 7777, 7778, 27015)를 허용하세요. (프로그램이 끝날 때 목록을 다시 알려줍니다.)
 
-생성된 파일: `C:\ProgramData\ASSM-Tunnel\client-gamepc.conf` (**개인키 포함**)
+생성된 파일: Windows `C:\ProgramData\ASSM-Tunnel\client-gamepc.conf`, Linux `/etc/assm-tunnel/client-gamepc.conf` (**개인키 포함**)
 
 ### 2단계 — 설정 파일을 게임 PC 로 옮기기
-RDP 클립보드/드라이브 리디렉션 등 안전한 방법으로 옮기세요. 메신저/메일 첨부는 피하고, 옮긴 뒤 임시 복사본은 지우세요.
+RDP 클립보드/드라이브 리디렉션, `scp` 등 안전한 방법으로 옮기세요. 메신저/메일 첨부는 피하고, 옮긴 뒤 임시 복사본은 지우세요.
 
 ### 3단계 — 게임 PC 에서
 ```
@@ -96,19 +101,43 @@ VPS 를 먼저 지우면 게임 PC 의 인터넷이 끊깁니다. 프로그램�
 ## 파일 위치
 | 항목 | 위치 |
 |---|---|
-| 키, 설정 | `C:\ProgramData\ASSM-Tunnel\` (Administrators/SYSTEM 만 접근) |
-| VPS 터널 서비스 | `WireGuardTunnel$assm-gw` |
-| 게임 PC 터널 서비스 | `WireGuardTunnel$assm` |
-| WinNAT / 방화벽 그룹 | `ASSM-Tunnel` / `ASSM Tunnel` |
-| WireGuard | `C:\Program Files\WireGuard\` |
+| 키, 설정 | Windows `C:\ProgramData\ASSM-Tunnel\` (Administrators/SYSTEM 만) · Linux `/etc/assm-tunnel/` (0700) |
+| VPS 터널 | Windows 서비스 `WireGuardTunnel$assm-gw` · Linux `wg-quick@assm-gw`, `/etc/wireguard/assm-gw.conf` |
+| 게임 PC 터널 | Windows 서비스 `WireGuardTunnel$assm` · Linux `wg-quick@assm`, `/etc/wireguard/assm.conf` |
+| NAT / 방화벽 | Windows: WinNAT `ASSM-Tunnel`, 방화벽 그룹 `ASSM Tunnel` · Linux: iptables 규칙(터널 설정 안), `/etc/assm-tunnel/firewall.rules`(ufw/firewalld 기록), `/etc/sysctl.d/99-assm-tunnel.conf` |
+| WireGuard | Windows `C:\Program Files\WireGuard\` · Linux 배포판 패키지 `wireguard-tools` |
 
 기존 PowerShell 스크립트와 같은 이름/경로를 쓰므로 섞어 써도 됩니다.
 
 ## 문제 해결
+
+### 잘못된 클래스입니다 (오류 0x80041010)
+Windows VPS 에서 `vps-setup` 중 `잘못된 클래스입니다`(영문 `Invalid class`)가 나오면, 그 Windows 에 **WinNAT 의 WMI 클래스(`MSFT_NetNat`)가 없다**는 뜻입니다.
+`Get-NetNat`/`New-NetNat` 이 쓰는 클래스인데, NAT 기능을 제공하는 Windows 기능(Hyper-V 등)이 없는 에디션/VPS 이미지이거나 WMI 저장소가 손상된 경우에 발생한다고 알려져 있습니다.
+(이전 버전은 이 오류를 점검 단계에서 놓치고 터널을 먼저 설치한 뒤 NAT 단계에서 실패했습니다. 지금은 `vps-check`/`vps-setup` 이 **아무것도 바꾸기 전에** 감지하고 안내합니다.)
+
+해결 방법 (권장 순):
+1. **Linux VPS 로 옮겨서 같은 명령 실행** — iptables 를 쓰므로 이 문제가 없습니다. (`assm-tunnel vps-check` → `vps-setup`)
+2. Hyper-V 기능 설치 후 재부팅 후 재시도 (VPS 가 중첩 가상화를 지원해야 합니다):
+   - Windows Server: `Install-WindowsFeature Hyper-V -IncludeManagementTools`
+   - Windows 10/11: `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All`
+3. WMI 저장소 복구 (마지막 수단, WMI 데이터가 초기화됨). 관리자 cmd: `net stop winmgmt /y` → `winmgmt /salvagerepository` → `winmgmt /resetrepository` → 재부팅.
+
+이미 이전 버전으로 `vps-setup` 을 하다가 실패했다면 일부(터널/포워딩)가 적용된 상태입니다: `assm-tunnel.exe vps-uninstall -force` 로 되돌린 뒤 다시 시도하세요.
+방화벽/라우트 쪽 클래스(`MSFT_NetFirewallRule`, `MSFT_NetRoute` 등)가 잘못된 경우도 같은 방식(WMI 복구 또는 Linux VPS)으로 해결합니다.
+
+### Linux 관련
+- **`iptables nat 테이블을 쓸 수 없습니다`**: 컨테이너/OpenVZ 등 제한된 VPS 는 NAT 모듈이 없을 수 있습니다. KVM 기반 VPS 를 쓰세요.
+- **`WireGuard 커널 모듈`**: 오래된 커널(5.6 미만)은 `wireguard-dkms` 설치가 필요할 수 있습니다. `modprobe wireguard` 로 확인.
+- **인터페이스 자동 감지 실패**: `-ext-iface eth0` 로 지정.
+- **게임 PC(Linux)의 DNS**: `resolvconf` 가 없으면 설정의 `DNS` 줄을 빼고 설치합니다(시스템 DNS 사용).
+- systemd 가 없는 환경(컨테이너 등)에서는 `wg-quick` 으로 직접 켜므로 재부팅 후 자동으로 켜지지 않습니다.
+
+### 공통
 - **핸드셰이크 없음**: Azure NSG UDP 51820, VPS `vps-status`, 게임 PC `gamepc-status` 확인.
 - **출구 IP 가 VPS 와 다름**: Azure 공인 IP 가 바뀌었는지(고정 IP 권장) 확인. 이때는 서버를 시작하지 마세요.
 - **verify 응답 없음**: `10.8.0.2` 대상 실패 → 터널/게임 PC 방화벽/ARK 쿼리 포트. VPS 공인 IP 대상 실패 → NSG, VPS 방화벽, NAT 매핑.
-- **vps-setup 이 "다른 NAT 존재"로 중단**: WinNAT 은 하나만 지원합니다. 기존 NAT 을 정리한 뒤 다시 실행하세요.
+- **vps-setup 이 "다른 NAT 존재"로 중단 (Windows)**: WinNAT 은 하나만 지원합니다. 기존 NAT 을 정리한 뒤 다시 실행하세요.
 - **SmartScreen/백신 경고**: 서명되지 않은 관리자 권한 도구라 나올 수 있습니다. 직접 빌드한 파일인지 확인하세요.
 - **WireGuard 자동 설치 실패**: 인터넷/프록시 확인, 또는 https://www.wireguard.com/install/ 에서 수동 설치 후 재실행. 서명 검증이 실패하면 설치를 중단합니다.
 

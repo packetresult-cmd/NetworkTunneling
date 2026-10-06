@@ -24,6 +24,7 @@ int menu(void)
         say(C_CYAN, "=== ASSM Tunnel Manager %s ===\n", APP_VERSION);
         pf(" 1) WireGuard 설치/확인\n"
            " [VPS]\n"
+           " c) 사전 점검 (vps-check)\n"
            " 2) 게이트웨이 구성 (vps-setup)      3) 상태      4) 제거\n"
            " [게임 PC]\n"
            " 5) 설정 설치   6) 터널 켜기   7) 터널 끄기   8) 상태   9) 제거\n"
@@ -33,6 +34,7 @@ int menu(void)
         ask("선택", NULL, c, sizeof c);
         switch (c[0]) {
         case '1': rc = cmd_install_wireguard(); break;
+        case 'c': case 'C': rc = cmd_vps_check(); break;
         case '2':
             ask("VPS 공인 IP (비우면 자동 감지)", "", O.publicip, sizeof O.publicip);
             menu_ports("게임 UDP 포트 ('-' = 없음)", O.udp, &O.nudp);

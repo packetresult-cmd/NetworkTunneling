@@ -23,7 +23,7 @@ static BOOL gamepc_endpoint(char *host, size_t sz)
 
 int cmd_gamepc_install(void)
 {
-    char dst[MAX_PATH], ports[256], *t;
+    char dst[MAX_PATH], ports[256], *t, *adapted;
 
     if (!*O.config || !file_exists(O.config)) { say(C_RED, "-config 로 VPS에서 만든 client-gamepc.conf 경로를 지정하세요.\n"); return 1; }
     t = read_file(O.config);
@@ -37,11 +37,13 @@ int cmd_gamepc_install(void)
     step("설정 파일 설치");
     if (!ensure_workdir()) { free(t); return 1; }
     gamepc_conf_path(dst, sizeof dst);
-    if (!write_file(dst, t)) { free(t); say(C_RED, "설정 파일 저장 실패: %s\n", dst); return 1; }
+    adapted = adapt_client_conf(t);     /* 줄바꿈/DNS 등을 이 OS 에 맞게 보정 */
     free(t);
+    if (!adapted || !write_file(dst, adapted)) { free(adapted); say(C_RED, "설정 파일 저장 실패: %s\n", dst); return 1; }
+    free(adapted);
     pf("  %s\n", dst);
 
-    step("방화벽 규칙 (wg 어댑터는 보통 \"공용\" 프로필이라 모든 프로필 허용)");
+    step("방화벽 규칙 (%s)", firewall_label());
     if (!firewall_remove()) return 1;
     if (O.nudp) { ports_str(O.udp, O.nudp, ports, sizeof ports); if (!firewall_rule("ASSM Tunnel - ARK UDP", "UDP", ports)) return 1; }
     if (O.ntcp) { ports_str(O.tcp, O.ntcp, ports, sizeof ports); if (!firewall_rule("ASSM Tunnel - ARK TCP", "TCP", ports)) return 1; }
@@ -62,13 +64,13 @@ int cmd_gamepc_up(void)
     egress_ip(home, sizeof home);
 
     step("터널 켜기");
-    if (svc_state(TUN_GAMEPC, NULL)) { tunnel_remove(TUN_GAMEPC); Sleep(1000); }
-    if (!tunnel_install(conf)) { say(C_RED, "터널 서비스 설치 실패\n"); return 1; }
+    if (tunnel_exists(TUN_GAMEPC)) { tunnel_remove(TUN_GAMEPC); Sleep(1000); }
+    if (!tunnel_install(TUN_GAMEPC, conf)) { say(C_RED, "터널 설치 실패\n"); return 1; }
 
     step("핸드셰이크 대기");
     for (i = 0; i < 30 && age < 0; i++) { Sleep(1000); age = handshake_age(TUN_GAMEPC); }
     if (age < 0) {
-        warn("30초 동안 핸드셰이크가 없습니다. Azure NSG/VPS 방화벽의 UDP %s, VPS 설정 여부를 확인하세요.", "51820");
+        warn("30초 동안 핸드셰이크가 없습니다. 클라우드 방화벽(Azure NSG 등)의 UDP 51820, VPS 설정 여부를 확인하세요.");
         warn("인터넷이 끊긴 상태일 수 있으니 필요하면 터널 끄기(gamepc-down)로 복구하세요.");
         return 1;
     }
@@ -88,9 +90,8 @@ int cmd_gamepc_up(void)
 int cmd_gamepc_down(void)
 {
     step("터널 끄기");
-    if (!svc_state(TUN_GAMEPC, NULL)) { pf("이미 꺼져 있습니다.\n"); return 0; }
-    if (!wg_installed()) { say(C_RED, "wireguard.exe 를 찾을 수 없습니다.\n"); return 1; }
-    if (!tunnel_remove(TUN_GAMEPC)) { say(C_RED, "터널 서비스를 제거하지 못했습니다.\n"); return 1; }
+    if (!tunnel_exists(TUN_GAMEPC)) { pf("이미 꺼져 있습니다.\n"); return 0; }
+    if (!tunnel_remove(TUN_GAMEPC)) { say(C_RED, "터널을 제거하지 못했습니다.\n"); return 1; }
     say(C_GREEN, "완료. 집 회선으로 복귀했습니다.\n");
     return 0;
 }
@@ -98,11 +99,11 @@ int cmd_gamepc_down(void)
 int cmd_gamepc_status(void)
 {
     char conf[MAX_PATH], vps[128], eg[64];
-    DWORD st = 0;
-    BOOL have = svc_state(TUN_GAMEPC, &st);
+    const char *st = tunnel_status(TUN_GAMEPC);
+    BOOL have = st != NULL;
     long age;
 
-    pf("터널 서비스 : %s\n", have ? state_name(st) : "없음(꺼짐)");
+    pf("터널       : %s\n", have ? st : "없음(꺼짐)");
     if (have && wg_installed()) {
         age = handshake_age(TUN_GAMEPC);
         if (age < 0) pf("핸드셰이크 : 없음\n"); else pf("핸드셰이크 : %ld초 전\n", age);
@@ -118,11 +119,11 @@ int cmd_gamepc_status(void)
 int cmd_gamepc_uninstall(void)
 {
     char eg[64];
-    DWORD st = 0;
-    BOOL svc = svc_state(TUN_GAMEPC, &st);
+    const char *st = tunnel_status(TUN_GAMEPC);
+    BOOL svc = st != NULL;
     int fw = fw_count();
 
-    if (svc_state(TUN_VPS, NULL)) {
+    if (tunnel_exists(TUN_VPS)) {
         warn("이 PC에는 VPS용 터널(" TUN_VPS ")이 있습니다. 여기는 VPS 같습니다. 'VPS 제거'를 쓰세요.");
         if (!svc) return 0;
     }
@@ -130,19 +131,16 @@ int cmd_gamepc_uninstall(void)
         say(C_YELLOW, "제거할 ASSM 터널 설정이 없습니다. (이미 제거됐거나 게임 PC가 아닙니다)\n");
         return 0;
     }
-    pf("발견한 설정:\n  터널 서비스 " TUN_GAMEPC " : %s\n  방화벽 규칙       : %d개\n  설정 폴더         : %s%s\n\n",
-       svc ? state_name(st) : "없음", fw, file_exists(g_workdir) ? g_workdir : "없음", O.keep_config ? " (유지)" : "");
+    pf("발견한 설정:\n  터널 " TUN_GAMEPC " : %s\n  방화벽 규칙 : %d개\n  설정 폴더   : %s%s\n\n",
+       svc ? st : "없음", fw, file_exists(g_workdir) ? g_workdir : "없음", O.keep_config ? " (유지)" : "");
     if (!O.force) {
         say(C_YELLOW, "ARK 서버를 먼저 종료하셨나요? 제거하면 서버가 Steam 목록에서 빠집니다.\n");
         if (!confirm("계속하려면 y 입력")) { pf("취소했습니다.\n"); return 0; }
     }
 
-    step("터널 서비스 제거 (집 회선으로 복귀)");
-    if (svc) {
-        if (!wg_installed()) { char c[128]; snprintf(c, sizeof c, "sc.exe delete \"WireGuardTunnel$%s\"", TUN_GAMEPC); run(c, NULL, NULL, 0, NULL); }
-        else tunnel_remove(TUN_GAMEPC);
-        pf("  %s\n", svc_state(TUN_GAMEPC, NULL) ? "실패: 서비스가 남아 있습니다" : "완료");
-    } else pf("  없음\n");
+    step("터널 제거 (집 회선으로 복귀)");
+    if (svc) pf("  %s\n", tunnel_remove(TUN_GAMEPC) ? "완료" : "실패: 터널이 남아 있습니다");
+    else pf("  없음\n");
 
     step("방화벽 규칙 제거");
     if (fw) { firewall_remove(); pf("  완료\n"); } else pf("  없음\n");
@@ -160,6 +158,6 @@ int cmd_gamepc_uninstall(void)
     say(C_GREEN, "게임 PC 쪽 제거 완료.\n");
     pf("  남은 일:\n   1. ARK 실행 인자의 MultiHome=%s 를 원래 값으로 되돌리기 (안 하면 서버가 안 뜸)\n"
        "   2. VPS 에서 'VPS 제거' 실행\n"
-       "   3. (선택) 다른 PC의 C:\\ProgramData 나 바탕화면에 남은 client-gamepc.conf 복사본 삭제\n", O.clientip);
+       "   3. (선택) 다른 PC에 남은 client-gamepc.conf 복사본 삭제\n", O.clientip);
     return 0;
 }

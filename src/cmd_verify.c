@@ -3,6 +3,23 @@
  */
 #include "assm.h"
 
+/* 소켓 API 의 Windows / POSIX 차이를 여기서만 흡수한다 */
+#ifdef _WIN32
+#  define SOCK_INIT(wd)        (WSAStartup(MAKEWORD(2, 2), &(wd)) == 0)
+#  define SOCK_CLEANUP()       WSACleanup()
+#  define SOCK_SET_TIMEOUT(s, ms) do { DWORD t_ = (DWORD)(ms); setsockopt((s), SOL_SOCKET, SO_RCVTIMEO, (const char *)&t_, sizeof t_); } while (0)
+   typedef WSADATA SockInit;
+#else
+#  include <sys/time.h>
+#  define SOCK_INIT(wd)        ((void)(wd), 1)
+#  define SOCK_CLEANUP()       ((void)0)
+#  define SOCK_SET_TIMEOUT(s, ms) do { struct timeval tv_; tv_.tv_sec = (ms) / 1000; tv_.tv_usec = ((ms) % 1000) * 1000; setsockopt((s), SOL_SOCKET, SO_RCVTIMEO, &tv_, sizeof tv_); } while (0)
+#  define closesocket          close
+#  define INVALID_SOCKET       (-1)
+   typedef int SOCKET;
+   typedef int SockInit;
+#endif
+
 static BOOL rd_cstr(const unsigned char *b, int len, int *pos, char *out, size_t sz)
 {
     int s = *pos;
@@ -20,7 +37,6 @@ static BOOL a2s_info(const char *host, int port, int tmo, char *why, size_t wsz)
     unsigned char req[64], resp[2048];
     int reqlen, n = 0, pos;
     SOCKET so;
-    DWORD t = (DWORD)tmo;
 
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_INET;
@@ -29,7 +45,7 @@ static BOOL a2s_info(const char *host, int port, int tmo, char *why, size_t wsz)
     if (getaddrinfo(host, ps_, &hints, &ai) != 0 || !ai) { snprintf(why, wsz, "주소를 확인할 수 없습니다"); return FALSE; }
     so = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (so == INVALID_SOCKET) { freeaddrinfo(ai); snprintf(why, wsz, "소켓 생성 실패"); return FALSE; }
-    setsockopt(so, SOL_SOCKET, SO_RCVTIMEO, (const char *)&t, sizeof t);
+    SOCK_SET_TIMEOUT(so, tmo);
 
     memcpy(req, "\xFF\xFF\xFF\xFF\x54Source Engine Query", 24);
     req[24] = 0;
@@ -79,7 +95,7 @@ static BOOL json_field(const char *seg, const char *segend, const char *key, cha
 
 int cmd_verify(void)
 {
-    WSADATA wd;
+    SockInit wd;
     char why[128], *body, url[512], enc[256], addr_[64], name[256], map[96], pl[16], mx[16];
     int found = 0, rc = 0;
     Sink s;
@@ -93,7 +109,8 @@ int cmd_verify(void)
             say(C_RED, "대상 주소 형식이 올바르지 않습니다.\n");
             return 1;
         }
-    if (WSAStartup(MAKEWORD(2, 2), &wd)) { say(C_RED, "Winsock 초기화 실패\n"); return 1; }
+    memset(&wd, 0, sizeof wd);
+    if (!SOCK_INIT(wd)) { say(C_RED, "소켓 초기화 실패\n"); return 1; }
 
     step("A2S_INFO %s:%d", O.target, O.qport);
     if (a2s_info(O.target, O.qport, O.timeout_ms, why, sizeof why)) {
@@ -104,7 +121,7 @@ int cmd_verify(void)
         pf("  · VPS 공인IP 대상 실패 → Azure NSG, VPS 방화벽, NAT 정적 매핑 확인\n");
         rc = 1;
     }
-    WSACleanup();
+    SOCK_CLEANUP();
 
     if (*O.steamkey) {
         for (i = 0; O.steamkey[i]; i++)
@@ -117,7 +134,7 @@ int cmd_verify(void)
         snprintf(url, sizeof url, "https://api.steampowered.com/IGameServersService/GetServerList/v1/?key=%s&filter=%s&limit=20", O.steamkey, enc);
         body = (char *)malloc(262144);
         if (!body) return 1;
-        s.buf = body; s.cap = 262144; s.len = 0; s.file = NULL; body[0] = 0;
+        memset(&s, 0, sizeof s); s.buf = body; s.cap = 262144; body[0] = 0;
         if (!http_get(url, NULL, &s, 10000, FALSE)) {
             warn("  Steam API 호출 실패 (키/네트워크 확인)");
             free(body);

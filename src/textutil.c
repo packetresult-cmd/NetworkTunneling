@@ -3,6 +3,14 @@
  */
 #include "assm.h"
 
+void trim(char *s)
+{
+    size_t n = strlen(s), a = 0;
+    while (n && (s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = 0;
+    while (s[a] == ' ' || s[a] == '\t') a++;
+    if (a) memmove(s, s + a, strlen(s + a) + 1);
+}
+
 BOOL valid_ip(const char *s)
 {
     struct in_addr a;

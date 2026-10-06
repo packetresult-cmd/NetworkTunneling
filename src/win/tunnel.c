@@ -1,10 +1,11 @@
-/* service.c
- * WireGuard 터널 서비스, 네트워크 어댑터, 핸드셰이크 조회.
+/* win/tunnel.c
+ * WireGuard 터널 서비스와 네트워크 어댑터 (Windows).
+ * 터널 서비스 이름: WireGuardTunnel$<name>
  */
 #include "assm.h"
 #include <iphlpapi.h>
 
-BOOL svc_state(const char *name, DWORD *state)
+static BOOL svc_query(const char *name, DWORD *state)
 {
     SC_HANDLE m = OpenSCManagerA(NULL, NULL, SC_MANAGER_CONNECT), s;
     SERVICE_STATUS st;
@@ -14,17 +15,19 @@ BOOL svc_state(const char *name, DWORD *state)
     snprintf(full, sizeof full, "WireGuardTunnel$%s", name);
     s = OpenServiceA(m, full, SERVICE_QUERY_STATUS);
     if (s) {
-        if (QueryServiceStatus(s, &st)) { ok = TRUE; if (state) *state = st.dwCurrentState; }
-        else { ok = TRUE; if (state) *state = 0; }
+        ok = TRUE;
+        if (state) *state = QueryServiceStatus(s, &st) ? st.dwCurrentState : 0;
         CloseServiceHandle(s);
     }
     CloseServiceHandle(m);
     return ok;
 }
 
-const char *state_name(DWORD s)
+const char *tunnel_status(const char *name)
 {
-    switch (s) {
+    DWORD st = 0;
+    if (!svc_query(name, &st)) return NULL;
+    switch (st) {
     case SERVICE_RUNNING: return "Running";
     case SERVICE_STOPPED: return "Stopped";
     case SERVICE_START_PENDING: return "StartPending";
@@ -37,22 +40,23 @@ BOOL tunnel_remove(const char *name)
 {
     char cmd[MAX_PATH + 64];
     int i;
-    if (!svc_state(name, NULL)) return TRUE;
-    snprintf(cmd, sizeof cmd, "\"%s\" /uninstalltunnelservice %s", g_wgexe, name);
-    run(cmd, NULL, NULL, 0, NULL);
-    for (i = 0; i < 40 && svc_state(name, NULL); i++) Sleep(500);
-    return !svc_state(name, NULL);
+    if (!svc_query(name, NULL)) return TRUE;
+    if (wg_installed()) snprintf(cmd, sizeof cmd, "\"%s\" /uninstalltunnelservice %s", g_wgexe, name);
+    else snprintf(cmd, sizeof cmd, "sc.exe delete \"WireGuardTunnel$%s\"", name);   /* WireGuard 가 이미 지워진 경우 */
+    run_ok(cmd);
+    for (i = 0; i < 40 && svc_query(name, NULL); i++) Sleep(500);
+    return !svc_query(name, NULL);
 }
 
-BOOL tunnel_install(const char *conf)
+BOOL tunnel_install(const char *name, const char *conf)
 {
     char cmd[2 * MAX_PATH + 64];
-    DWORD code = 1;
+    (void)name;   /* 서비스 이름은 설정 파일 이름(<name>.conf)에서 정해진다 */
     snprintf(cmd, sizeof cmd, "\"%s\" /installtunnelservice \"%s\"", g_wgexe, conf);
-    return run(cmd, NULL, NULL, 0, &code) && code == 0;
+    return run_ok(cmd);
 }
 
-BOOL adapter_exists(const char *name)
+static BOOL adapter_exists(const char *name)
 {
     ULONG sz = 16384, r;
     IP_ADAPTER_ADDRESSES *a, *p;
@@ -75,18 +79,12 @@ BOOL adapter_exists(const char *name)
     return FALSE;
 }
 
-/* 마지막 핸드셰이크 이후 초. 없으면 -1 */
-long handshake_age(const char *tunnel)
+
+BOOL tunnel_wait_ready(const char *name, int timeout_ms)
 {
-    char cmd[MAX_PATH + 64], out[512];
-    DWORD code = 1;
-    char *p;
-    long long epoch;
-    snprintf(cmd, sizeof cmd, "\"%s\" show %s latest-handshakes", g_wg, tunnel);
-    if (!run(cmd, NULL, out, sizeof out, &code) || code != 0) return -1;
-    p = strpbrk(out, " \t");
-    if (!p) return -1;
-    epoch = _strtoi64(p + 1, NULL, 10);
-    if (epoch <= 0) return -1;
-    return (long)((long long)time(NULL) - epoch);
+    for (int waited = 0; waited <= timeout_ms; waited += 500) {
+        if (adapter_exists(name)) return TRUE;
+        Sleep(500);
+    }
+    return FALSE;
 }

@@ -32,6 +32,26 @@ jobs:
           name: assm-tunnel-${{ matrix.triplet }}
           path: build/assm-tunnel.exe
 
+  linux-native:
+    name: Linux native + regression test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc wireguard-tools
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja
+          cmake --build build
+      - name: Smoke test
+        run: ./build/assm-tunnel help | head -5
+      - name: Regression test (stubbed kernel/network tools)
+        run: sudo tests/linux/run.sh build/assm-tunnel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assm-tunnel-linux-x86_64
+          path: build/assm-tunnel
+
   windows-mingw:
     name: Windows native (MinGW-w64)
     runs-on: windows-latest
@@ -47,6 +67,10 @@ jobs:
       - name: Smoke test
         shell: bash
         run: ./build/assm-tunnel.exe help | head -5
+      - name: vps-check on a real Windows runner (informational)
+        shell: bash
+        continue-on-error: true
+        run: ./build/assm-tunnel.exe vps-check
 
   windows-msvc:
     name: Windows native (MSVC)

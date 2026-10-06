@@ -1,5 +1,5 @@
-/* process.c
- * 자식 프로세스 실행(출력 수집)과 PowerShell 호출.
+/* win/process.c
+ * 자식 프로세스 실행(출력 수집)과 PowerShell 호출 (Windows).
  */
 #include "assm.h"
 
@@ -51,6 +51,12 @@ BOOL run(const char *cmd, const char *input, char *out, size_t outsz, DWORD *cod
     return TRUE;
 }
 
+BOOL run_ok(const char *cmd)
+{
+    DWORD code = 1;
+    return run(cmd, NULL, NULL, 0, &code) && code == 0;
+}
+
 static BOOL b64(const unsigned char *d, size_t n, char *o)
 {
     static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -88,6 +94,7 @@ BOOL ps(const char *script, char *out, size_t outsz)
 
     snprintf(wrapped, sizeof wrapped,
              "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
+             "try{[Console]::OutputEncoding=(New-Object System.Text.UTF8Encoding($false))}catch{};"
              "try{%s}catch{[Console]::Out.WriteLine($_.Exception.Message);exit 1}", script);
     wl = MultiByteToWideChar(CP_UTF8, 0, wrapped, -1, NULL, 0);
     w = (wchar_t *)malloc((size_t)wl * sizeof(wchar_t));

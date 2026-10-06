@@ -5,10 +5,20 @@
 
 void usage(void)
 {
-    pf("ASSM Tunnel Manager " APP_VERSION " — WireGuard 전체 터널(Type C) 설치/관리 (관리자 권한 필요)\n\n"
-       "사용법: assm-tunnel.exe <명령> [옵션]      (인자 없이 실행하면 메뉴)\n\n"
+#ifdef _WIN32
+#  define EXE_NAME   "assm-tunnel.exe"
+#  define PRIV_NOTE  "관리자 권한 필요"
+#  define WG_NOTE    "공식 MSI + 서명 검증"
+#else
+#  define EXE_NAME   "assm-tunnel"
+#  define PRIV_NOTE  "root 권한 필요, sudo 자동 사용"
+#  define WG_NOTE    "배포판 패키지 관리자"
+#endif
+    pf("ASSM Tunnel Manager " APP_VERSION " — WireGuard 전체 터널(Type C) 설치/관리 (" PRIV_NOTE ")\n\n"
+       "사용법: " EXE_NAME " <명령> [옵션]      (인자 없이 실행하면 메뉴)\n\n"
        "명령:\n"
-       "  install-wireguard    WireGuard 설치(없을 때만, 공식 MSI + 서명 검증)\n"
+       "  install-wireguard    WireGuard 설치(없을 때만, " WG_NOTE ")\n"
+       "  vps-check            [VPS] 설치 전 점검 (NAT/WMI/iptables 사용 가능 여부, 변경 없음)\n"
        "  vps-setup            [VPS] 게이트웨이 구성 + client-gamepc.conf 생성\n"
        "  vps-status           [VPS] 터널/NAT/방화벽 상태\n"
        "  vps-uninstall        [VPS] 구성 제거\n"
@@ -32,7 +42,8 @@ void usage(void)
        "  -force                확인 질문 생략\n"
        "  -target <주소>  -query-port <N>  -steam-key <KEY>  -timeout <ms>   verify 옵션\n"
        "  -wg-version <X.Y.Z>   설치할 WireGuard 버전 지정 (기본: 최신)\n"
-       "  -no-auto-install      WireGuard 자동 설치 끄기\n");
+       "  -no-auto-install      WireGuard 자동 설치 끄기\n"
+       "  -ext-iface <이름>     vps-setup(Linux): 인터넷 쪽 네트워크 인터페이스 (기본: 기본 경로에서 자동 감지)\n");
 }
 
 static BOOL take(int argc, char **argv, int *i, const char *name, char *dst, size_t sz)
@@ -70,6 +81,7 @@ BOOL parse_opts(int argc, char **argv, int from)
         else if (take(argc, argv, &i, "target", O.target, sizeof O.target)) {}
         else if (take(argc, argv, &i, "steam-key", O.steamkey, sizeof O.steamkey)) {}
         else if (take(argc, argv, &i, "wg-version", O.wgver, sizeof O.wgver)) {}
+        else if (take(argc, argv, &i, "ext-iface", O.extif, sizeof O.extif)) {}
         else if (take(argc, argv, &i, "wg-port", v, sizeof v)) { O.wgport = atoi(v); }
         else if (take(argc, argv, &i, "query-port", v, sizeof v)) { O.qport = atoi(v); }
         else if (take(argc, argv, &i, "timeout", v, sizeof v)) { O.timeout_ms = atoi(v); }
@@ -93,12 +105,18 @@ BOOL validate_opts(void)
     if (!valid_subnet(O.subnet) || !valid_ip(O.serverip) || !valid_ip(O.clientip)) { say(C_RED, "-subnet/-server-ip/-client-ip 형식이 올바르지 않습니다.\n"); return FALSE; }
     if (!valid_dns(O.dns)) { say(C_RED, "-dns 형식이 올바르지 않습니다.\n"); return FALSE; }
     if (*O.wgver) for (const char *p = O.wgver; *p; p++) if (!((*p >= '0' && *p <= '9') || *p == '.')) { say(C_RED, "-wg-version 형식이 올바르지 않습니다.\n"); return FALSE; }
+    for (const char *p = O.extif; *p; p++)
+        if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '_' || *p == '.' || *p == '-')) {
+            say(C_RED, "-ext-iface 형식이 올바르지 않습니다.\n");
+            return FALSE;
+        }
     return TRUE;
 }
 
 int dispatch(const char *cmd)
 {
     if (!_stricmp(cmd, "install-wireguard")) return cmd_install_wireguard();
+    if (!_stricmp(cmd, "vps-check")) return cmd_vps_check();
     if (!_stricmp(cmd, "vps-setup")) return cmd_vps_setup();
     if (!_stricmp(cmd, "vps-status")) return cmd_vps_status();
     if (!_stricmp(cmd, "vps-uninstall")) return cmd_vps_uninstall();

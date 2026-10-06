@@ -1,26 +1,55 @@
-/* common.h - 공용 상수, 옵션 구조체, 전역 경로 */
+/* common.h - 공용 상수, 옵션 구조체, 플랫폼 호환 정의 (Windows / POSIX) */
 #ifndef ASSM_COMMON_H
 #define ASSM_COMMON_H
 
-#define WIN32_LEAN_AND_MEAN
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
+#ifdef _WIN32
+#  define WIN32_LEAN_AND_MEAN
+#  ifndef _WIN32_WINNT
+#    define _WIN32_WINNT 0x0601
+#  endif
+#  include <winsock2.h>
+#  include <ws2tcpip.h>
+#  include <windows.h>
+#  define PATH_SEP "\\"
+#  define NL       "\r\n"            /* 설정 파일 줄바꿈 */
+#else
+#  ifndef _GNU_SOURCE
+#    define _GNU_SOURCE
+#  endif
+#  include <unistd.h>
+#  include <errno.h>
+#  include <strings.h>
+#  include <sys/types.h>
+#  include <sys/stat.h>
+#  include <sys/socket.h>
+#  include <netdb.h>
+#  include <arpa/inet.h>
+typedef int BOOL;
+typedef unsigned long DWORD;
+#  define TRUE  1
+#  define FALSE 0
+#  define MAX_PATH 1024
+#  define PATH_SEP "/"
+#  define NL       "\n"              /* wg-quick 은 CR 이 있으면 오동작한다 */
+#  define _stricmp   strcasecmp
+#  define _strnicmp  strncasecmp
+#  define _strdup    strdup
+#  define _strtoi64  strtoll
+#  define Sleep(ms)  usleep((useconds_t)(ms) * 1000u)
 #endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-#define APP_VERSION      "1.0.0"
+#define APP_VERSION      "1.1.0"
 #define DEFAULT_WG_VER   "0.5.3"
 #define WG_BASE_URL      "https://download.wireguard.com/windows-client/"
 #define TUN_GAMEPC       "assm"          /* 게임 PC 쪽 터널 이름 */
 #define TUN_VPS          "assm-gw"       /* VPS 쪽 터널 이름 */
-#define NAT_NAME         "ASSM-Tunnel"   /* WinNAT 이름 */
+#define NAT_NAME         "ASSM-Tunnel"   /* WinNAT 이름 (Windows) */
 #define FW_GROUP         "ASSM Tunnel"   /* 방화벽 규칙 그룹 */
 #define MAX_PORTS        32
 
@@ -31,17 +60,17 @@ typedef struct {
     int  mtu;
     int  udp[MAX_PORTS], nudp, tcp[MAX_PORTS], ntcp;
     int  regenerate, purge, disable_routing, force, keep_config, no_auto_install;
-    char config[MAX_PATH], target[128], steamkey[128], wgver[32];
+    char config[MAX_PATH], target[128], steamkey[128], wgver[32], extif[32];
     int  qport, timeout_ms;
 } Opts;
 
 extern Opts O;
-extern char g_workdir[MAX_PATH];   /* C:\ProgramData\ASSM-Tunnel */
-extern char g_wgdir[MAX_PATH];     /* C:\Program Files\WireGuard */
-extern char g_wg[MAX_PATH];        /* ...\wg.exe */
-extern char g_wgexe[MAX_PATH];     /* ...\wireguard.exe */
+extern char g_workdir[MAX_PATH];   /* Windows: C:\ProgramData\ASSM-Tunnel   Linux: /etc/assm-tunnel */
+extern char g_wgdir[MAX_PATH];     /* Windows: C:\Program Files\WireGuard   Linux: /etc/wireguard */
+extern char g_wg[MAX_PATH];        /* wg 실행 파일 (Linux 는 PATH 의 "wg") */
+extern char g_wgexe[MAX_PATH];     /* Windows: wireguard.exe  Linux: "wg-quick" */
 
 void opts_default(void);
-void init_paths(void);
+void init_paths(void);             /* 플랫폼별 구현 (win/platform.c, posix/platform.c) */
 
 #endif
