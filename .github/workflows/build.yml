@@ -59,3 +59,35 @@ jobs:
           cmake --build build --config Release
       - name: Smoke test
         run: .\build\Release\assm-tunnel.exe help
+
+  relay-linux:
+    name: Relay CLI (Linux static ${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [x86_64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
+      - name: Build (x86_64)
+        if: matrix.arch == 'x86_64'
+        working-directory: relay
+        run: make static
+      - name: Build (arm64)
+        if: matrix.arch == 'arm64'
+        working-directory: relay
+        run: make arm64
+      - name: Self-test (x86_64 only, needs host arch)
+        if: matrix.arch == 'x86_64'
+        working-directory: relay
+        run: sudo env "PATH=$PATH" ./selftest.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-linux-${{ matrix.arch }}
+          path: relay/build*/relay

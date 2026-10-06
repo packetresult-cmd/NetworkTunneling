@@ -1,0 +1,14 @@
+[Unit]
+Description=ARK Relay (WireGuard + nftables 게임 포트 중계)
+After=network-online.target nss-lookup.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/relay _up
+ExecStop=/usr/local/bin/relay _down
+ExecReload=/usr/local/bin/relay _up
+
+[Install]
+WantedBy=multi-user.target

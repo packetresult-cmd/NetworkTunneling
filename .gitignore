@@ -1,3 +1,7 @@
 *.exe
 *.o
 build/
+
+# relay (Linux) build outputs
+relay/build/
+relay/build-arm64/

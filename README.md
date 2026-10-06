@@ -1,4 +1,21 @@
-# ASSM Tunnel Manager (C / Win32)
+# ASSM Tunnel Manager (C / Win32) + ARK Relay (Linux)
+
+ARK 서버를 공인 IP 없는 집 게임 PC에서 돌리면서, 외부에는 중계 서버의 공인 IP로
+노출되게 하는 WireGuard 터널 도구 모음입니다.
+
+구성 요소가 둘입니다:
+
+| 경로 | 무엇 | 대상 |
+|---|---|---|
+| 루트(`src/`, `assm-tunnel.exe`) | Windows C 도구. 중계 VPS(Windows/WinNAT) + 게임 PC를 모두 다룸. **전체 터널**. | Windows |
+| [`relay/`](relay/) | **리눅스 중계 CLI** (`relay`). 고객 리눅스 VPS에서 게임 포트만 넘기는 **부분 터널**. `--json`·멱등·systemd. | Linux VPS |
+
+기획서(ARK 터널 서비스)의 1·2단계는 `relay/` 의 리눅스 CLI로 진행합니다. VPS가 죽어도
+게임 PC 인터넷이 끊기지 않는 부분 터널이 핵심 차이입니다. 아래는 기존 Windows 도구 설명입니다.
+
+---
+
+## ASSM Tunnel Manager (Windows)
 
 기존 PowerShell 스크립트 5종(`vps-setup`, `vps-uninstall`, `gamepc-tunnel`, `gamepc-uninstall`, `verify`)을
 하나의 **관리자 권한 자동 실행** C 프로그램으로 합친 도구입니다. WireGuard 가 없으면 **자동 설치**합니다.
