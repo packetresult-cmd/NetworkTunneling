@@ -1,6 +1,9 @@
 /* win/admin.c
  * 관리자 권한 확인과 runas 재실행.
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 #include <shellapi.h>
 
@@ -41,3 +44,7 @@ const char *admin_hint(void)
 {
     return "관리자 권한이 필요합니다. '관리자 권한으로 실행' 하세요.";
 }
+
+#else
+typedef int assm_skip_win_admin_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

@@ -1,7 +1,8 @@
 /* spawn_posix.c
  * Linux: fork + execvp + 파이프. 셸을 거치지 않으므로 인자 인용 문제가 없다.
  */
-#ifndef _WIN32
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -42,4 +43,6 @@ int spawn_run(const char *const *argv, SpawnOutputFn cb, void *ctx)
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
 }
-#endif
+#else
+typedef int assm_skip_gui_spawn_posix_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

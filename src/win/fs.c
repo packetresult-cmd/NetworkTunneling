@@ -1,6 +1,9 @@
 /* win/fs.c
  * Windows 파일 시스템 구현: 존재 확인, 쓰기, 폴더 생성/삭제, 접근 제한(ACL).
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 
 BOOL file_exists(const char *p) { return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES; }
@@ -59,3 +62,7 @@ void make_world_readable(const char *path)
 {
     (void)path;
 }
+
+#else
+typedef int assm_skip_win_fs_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

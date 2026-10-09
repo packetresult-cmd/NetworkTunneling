@@ -2,6 +2,9 @@
  * WireGuard 터널 서비스와 네트워크 어댑터 (Windows).
  * 터널 서비스 이름: WireGuardTunnel$<name>
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 #include <iphlpapi.h>
 
@@ -124,3 +127,7 @@ void tunnel_diagnose(const char *name)
         if (*p == '\n' && ++lines > 25) { p++; break; }
     pf("  WireGuard 로그 (wireguard.exe /dumplog, 마지막 부분):\n%s\n", p);
 }
+
+#else
+typedef int assm_skip_win_tunnel_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

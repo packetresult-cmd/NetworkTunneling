@@ -2,7 +2,8 @@
  * Windows: CreateProcessW + 파이프. 콘솔 창이 뜨지 않게 CREATE_NO_WINDOW,
  * 한글 경로를 위해 UTF-8 → UTF-16 으로 바꿔서 실행한다.
  */
-#ifdef _WIN32
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdlib.h>
@@ -78,4 +79,6 @@ int spawn_run(const char *const *argv, SpawnOutputFn cb, void *ctx)
     CloseHandle(pi.hThread);
     return (int)code;
 }
-#endif
+#else
+typedef int assm_skip_gui_spawn_win_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

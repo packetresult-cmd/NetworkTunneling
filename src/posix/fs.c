@@ -1,6 +1,9 @@
 /* posix/fs.c
  * Linux 파일 시스템 구현. 개인키가 들어갈 수 있으므로 파일은 0600, 폴더는 0700 으로 만든다.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include <fcntl.h>
 #include <dirent.h>
@@ -60,3 +63,7 @@ void make_world_readable(const char *path)
 {
     chmod(path, 0644);
 }
+
+#else
+typedef int assm_skip_posix_fs_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

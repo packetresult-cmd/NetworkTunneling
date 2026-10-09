@@ -9,7 +9,7 @@ BOOL run(const char *cmd, const char *input, char *out, size_t outsz, DWORD *cod
 /* 명령이 성공(종료코드 0)하면 TRUE */
 BOOL run_ok(const char *cmd);
 
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
 /* PowerShell 스크립트 실행(-EncodedCommand). 성공(종료코드 0)=TRUE. 메시지는 ASCII 로 유지할 것 */
 BOOL ps(const char *script, char *out, size_t outsz);
 /* ps() + 실패 시 이유를 화면에 출력 */

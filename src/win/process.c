@@ -1,6 +1,9 @@
 /* win/process.c
  * 자식 프로세스 실행(출력 수집)과 PowerShell 호출 (Windows).
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 
 BOOL run(const char *cmd, const char *input, char *out, size_t outsz, DWORD *code)
@@ -142,3 +145,7 @@ BOOL ps_step(const char *script, const char *what)
     say(C_RED, "실패: %s - %s\n", what, *out ? out : "(PowerShell 이 오류 메시지 없이 실패했습니다)");
     return FALSE;
 }
+
+#else
+typedef int assm_skip_win_process_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

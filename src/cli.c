@@ -5,7 +5,7 @@
 
 void usage(void)
 {
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
 #  define EXE_NAME   "assm-tunnel.exe"
 #  define PRIV_NOTE  "관리자 권한 필요"
 #  define WG_NOTE    "공식 MSI + 서명 검증"

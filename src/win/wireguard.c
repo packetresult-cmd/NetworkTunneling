@@ -1,6 +1,9 @@
 /* win/wireguard.c
  * WireGuard 설치 확인과 공식 MSI 자동 설치(Authenticode 서명 검증) (Windows).
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 #include <wintrust.h>
 #include <softpub.h>
@@ -141,3 +144,7 @@ char *adapt_client_conf(const char *text)
 {
     return _strdup(text);
 }
+
+#else
+typedef int assm_skip_win_wireguard_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

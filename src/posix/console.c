@@ -1,6 +1,9 @@
 /* posix/console.c
  * Linux 콘솔 입출력: ANSI 색상, 질문.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include <signal.h>
 
@@ -50,3 +53,7 @@ void ask(const char *prompt, const char *def, char *out, size_t sz)
 }
 
 void pause_if_own_console(void) { }
+
+#else
+typedef int assm_skip_posix_console_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

@@ -1,6 +1,9 @@
 /* win/httpget.c
  * WinHTTP 기반 GET 요청 (Windows).
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 #include <winhttp.h>
 
@@ -64,3 +67,7 @@ end:
     if (ses) WinHttpCloseHandle(ses);
     return ok;
 }
+
+#else
+typedef int assm_skip_win_httpget_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

@@ -5,6 +5,9 @@
  * 그러면 wg-quick@assm-gw 가 켜질 때 규칙이 생기고 꺼질 때 사라져서, 재부팅 후에도 자동 복구되고
  * 제거할 때 규칙이 남지 않는다.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include "pkg.h"
 
@@ -328,3 +331,7 @@ int gateway_enable_nat_feature(void)
     pf("Linux 에서는 필요 없습니다 (iptables NAT 사용).\n");
     return 0;
 }
+
+#else
+typedef int assm_skip_posix_gateway_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

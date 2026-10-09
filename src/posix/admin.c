@@ -1,6 +1,9 @@
 /* posix/admin.c
  * root 권한 확인과 sudo 재실행.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include "pkg.h"
 
@@ -35,3 +38,7 @@ const char *admin_hint(void)
 {
     return "root 권한이 필요합니다. 'sudo' 로 실행하세요.";
 }
+
+#else
+typedef int assm_skip_posix_admin_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

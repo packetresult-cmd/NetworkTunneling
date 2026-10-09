@@ -2,6 +2,9 @@
  * 자식 프로세스 실행(출력 수집). 명령은 /bin/sh -c 로 실행한다.
  * 호출하는 쪽은 사용자 입력을 반드시 검증한 뒤 명령 문자열에 넣을 것.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include <sys/wait.h>
 
@@ -54,3 +57,7 @@ BOOL run_ok(const char *cmd)
     DWORD code = 1;
     return run(cmd, NULL, NULL, 0, &code) && code == 0;
 }
+
+#else
+typedef int assm_skip_posix_process_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

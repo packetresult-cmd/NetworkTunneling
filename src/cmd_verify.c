@@ -4,7 +4,7 @@
 #include "assm.h"
 
 /* 소켓 API 의 Windows / POSIX 차이를 여기서만 흡수한다 */
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
 #  define SOCK_INIT(wd)        (WSAStartup(MAKEWORD(2, 2), &(wd)) == 0)
 #  define SOCK_CLEANUP()       WSACleanup()
 #  define SOCK_SET_TIMEOUT(s, ms) do { DWORD t_ = (DWORD)(ms); setsockopt((s), SOL_SOCKET, SO_RCVTIMEO, (const char *)&t_, sizeof t_); } while (0)

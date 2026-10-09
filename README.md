@@ -292,6 +292,7 @@ assm-tunnel verify -target 10.8.0.2 -query-port 27015  # 확인
 
 - 원본 PowerShell 스크립트 5종(`vps-setup`, `vps-uninstall`, `gamepc-tunnel`, `gamepc-uninstall`, `verify`)을 C11 로 옮긴 것입니다.
 - 소스: `src/` 공통 코드 + `src/win/`, `src/posix/` 플랫폼 계층 · `gui/` SDL3 GUI(CLI 를 하위 프로세스로 실행) · `tests/linux`, `tests/gui` 회귀 테스트.
+- Windows / Linux 구분은 **전처리기 정의**로 합니다. `src/platform.h` 가 `ASSM_OS_WINDOWS` / `ASSM_OS_LINUX` 를 정하고, `src/win/*.c` 는 파일 전체가 `#if ASSM_OS_WINDOWS`, `src/posix/*.c` 와 `gui/spawn_posix.c` 는 `#if ASSM_OS_LINUX` 로 감싸져 있습니다. 공통 코드의 OS 별 부분도 같은 매크로로 나눕니다(`_WIN32` 를 직접 쓰지 않음). CMake 는 모든 소스를 넘기기만 하므로, Linux 에서 빌드하면 Wine 없이 그대로 실행되는 Linux 네이티브 실행 파일이 나옵니다.
 - 외부 라이브러리: CLI 는 **없음**(Win32 API / libc + 시스템 도구). GUI 만 공식 libsdl-org 저장소의 SDL3 3.4.18, SDL3_ttf 3.2.2 를 고정 태그로 받습니다.
 - WireGuard 는 공식 배포처 MSI(Authenticode 서명자 "WireGuard LLC" 확인) 또는 배포판 공식 패키지로만 설치합니다.
 - CI(GitHub Actions): Linux 네이티브 + 회귀 테스트, Linux→Windows 크로스(x86_64/i686), Windows MinGW/MSVC, Windows 실기 E2E(WireGuard 설치·WinNAT), GUI(Linux/Windows).

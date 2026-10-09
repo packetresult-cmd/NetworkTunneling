@@ -2,6 +2,9 @@
  * 배포판 공식 패키지 관리자로 필요한 도구를 설치한다 (apt / dnf / yum / zypper / pacman / apk).
  * 외부 저장소는 추가하지 않는다.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include "pkg.h"
 
@@ -70,3 +73,7 @@ BOOL ensure_cmd(const char *cmd)
     say(C_RED, "'%s' 설치에 실패했습니다.\n", cmd);
     return FALSE;
 }
+
+#else
+typedef int assm_skip_posix_pkg_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

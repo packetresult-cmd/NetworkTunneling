@@ -2,6 +2,9 @@
  * Linux WireGuard 터널: /etc/wireguard/<name>.conf + wg-quick@<name> (systemd).
  * systemd 가 없으면(컨테이너 등) wg-quick up/down 을 직접 호출한다(재부팅 후 자동 복구 안 됨).
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include <net/if.h>
 
@@ -95,3 +98,7 @@ void tunnel_diagnose(const char *name)
     else snprintf(cmd, sizeof cmd, "wg show %s 2>&1", name);
     if (run(cmd, NULL, out, sizeof out, NULL)) { trim(out); if (*out) pf("%s\n", out); }
 }
+
+#else
+typedef int assm_skip_posix_tunnel_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

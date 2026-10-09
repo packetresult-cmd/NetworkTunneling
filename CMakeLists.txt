@@ -17,30 +17,30 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "빌드 종류" FORCE)
 endif()
 
-# 공통 코드 + 플랫폼 코드(src/win 또는 src/posix)
-file(GLOB COMMON_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
+# 소스는 OS 와 관계없이 전부 넘긴다. Windows 전용(src/win) / Linux 전용(src/posix) 코드는
+# 각 파일이 src/platform.h 의 ASSM_OS_WINDOWS / ASSM_OS_LINUX 로 스스로 켜고 끈다.
+if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  message(FATAL_ERROR "지원하지 않는 플랫폼입니다 (Windows 또는 Linux 만 지원).")
+endif()
+file(GLOB ASSM_SOURCES CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/win/*.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/posix/*.c)
 
 if(WIN32)
   enable_language(RC)
-  file(GLOB PLATFORM_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/win/*.c)
   # assm_tunnel.rc 가 assm_tunnel.manifest(requireAdministrator)를 exe 에 포함한다.
-  add_executable(assm-tunnel ${COMMON_SOURCES} ${PLATFORM_SOURCES} assm_tunnel.rc)
+  add_executable(assm-tunnel ${ASSM_SOURCES} assm_tunnel.rc)
   set_source_files_properties(assm_tunnel.rc PROPERTIES OBJECT_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/assm_tunnel.manifest)
   target_compile_definitions(assm-tunnel PRIVATE _WIN32_WINNT=0x0601)
   target_link_libraries(assm-tunnel PRIVATE
     winhttp ws2_32 iphlpapi wintrust crypt32 advapi32 shell32)
-elseif(UNIX)
-  file(GLOB PLATFORM_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/posix/*.c)
-  add_executable(assm-tunnel ${COMMON_SOURCES} ${PLATFORM_SOURCES})
 else()
-  message(FATAL_ERROR "지원하지 않는 플랫폼입니다 (Windows 또는 Linux 만 지원).")
+  add_executable(assm-tunnel ${ASSM_SOURCES})
 endif()
 
-target_include_directories(assm-tunnel PRIVATE src)
-if(NOT WIN32)
-  target_include_directories(assm-tunnel PRIVATE src/posix)
-endif()
+target_include_directories(assm-tunnel PRIVATE src src/posix)
 
 if(MSVC)
   target_compile_options(assm-tunnel PRIVATE /W4 /utf-8)
@@ -104,6 +104,7 @@ if(ASSM_BUILD_GUI)
     add_executable(assm-tunnel-gui ${GUI_SOURCES})
   endif()
   target_link_libraries(assm-tunnel-gui PRIVATE SDL3_ttf::SDL3_ttf SDL3::SDL3)
+  target_include_directories(assm-tunnel-gui PRIVATE src)   # platform.h (OS 구분 매크로)
   if(MSVC)
     target_compile_options(assm-tunnel-gui PRIVATE /W4 /utf-8)
     target_compile_definitions(assm-tunnel-gui PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -1,6 +1,9 @@
 /* posix/wireguard.c
  * Linux WireGuard 설치 확인과 배포판 패키지 관리자를 통한 설치.
  */
+#include "platform.h"
+#if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
+
 #include "assm.h"
 #include "pkg.h"
 
@@ -48,3 +51,7 @@ char *adapt_client_conf(const char *text)
     if (dropped) warn("resolvconf 가 없어 설정의 DNS 줄을 뺐습니다. (DNS 는 시스템 기본값 유지. 필요하면 resolvconf/openresolv 설치)");
     return out;
 }
+
+#else
+typedef int assm_skip_posix_wireguard_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_LINUX */

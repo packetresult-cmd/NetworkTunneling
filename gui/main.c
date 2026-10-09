@@ -9,7 +9,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3_ttf/SDL_ttf.h>
-#ifndef _WIN32
+#include "platform.h"
+#if ASSM_OS_LINUX
 #include <unistd.h>
 #endif
 #include "fonts.h"
@@ -222,7 +223,7 @@ static void run_cli(App *a, const char *title, const char *const *args)
         log_line(a, "오류: assm-tunnel 실행 파일을 찾지 못했습니다. GUI 와 같은 폴더에 두세요.", COL_RED);
         return;
     }
-#ifndef _WIN32
+#if ASSM_OS_LINUX
     if (!a->elevated) {
         if (!a->use_pkexec) {
             log_line(a, "오류: root 권한이 필요합니다. 'sudo assm-tunnel-gui' 로 실행하거나 polkit(pkexec)을 설치하세요.", COL_RED);
@@ -510,7 +511,7 @@ static void draw_verify(App *a, SDL_FRect r, bool busy)
         const char *args[] = { "install-wireguard", NULL };
         run_cli(a, "WireGuard 설치", args);
     }
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
     y += bh + S(ui, 22);
     ui_text_bold(ui, x, y, "Windows VPS 도구", COL_TEXT);
     y += (float)ui->line_h + S(ui, 8);
@@ -605,7 +606,7 @@ static void draw(App *a)
 
     /* 머리글 */
     ui_text_bold(ui, m, S(ui, 14), APP_TITLE, COL_TEXT);
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
     SDL_snprintf(note, sizeof note, "Windows · 관리자 권한");
 #else
     SDL_snprintf(note, sizeof note, "Linux · %s", a->elevated ? "root 권한" : (a->use_pkexec ? "동작마다 pkexec 인증" : "root 권한 없음"));
@@ -647,7 +648,7 @@ static void draw(App *a)
 static void find_cli(App *a)
 {
     const char *base = SDL_GetBasePath();
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
     const char *name = "assm-tunnel.exe";
 #else
     const char *name = "assm-tunnel";
@@ -656,7 +657,7 @@ static void find_cli(App *a)
     SDL_PathInfo info;
     SDL_snprintf(a->cli, sizeof a->cli, "%s%s", base ? base : "", name);
     a->cli_ok = SDL_GetPathInfo(a->cli, &info) && info.type == SDL_PATHTYPE_FILE;
-#ifndef _WIN32
+#if ASSM_OS_LINUX
     for (size_t i = 0; !a->cli_ok && i < SDL_arraysize(sys); i++) {
         SDL_strlcpy(a->cli, sys[i], sizeof a->cli);
         a->cli_ok = SDL_GetPathInfo(a->cli, &info) && info.type == SDL_PATHTYPE_FILE;
@@ -667,7 +668,7 @@ static void find_cli(App *a)
 static void init_env(App *a)
 {
     SDL_PathInfo info;
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
     const char *pd = SDL_getenv("ProgramData");
     SDL_snprintf(a->settings_file, sizeof a->settings_file, "%s\\ASSM-Tunnel\\settings.conf", pd ? pd : "C:\\ProgramData");
     a->elevated = true;   /* 매니페스트(requireAdministrator)로 실행된다 */

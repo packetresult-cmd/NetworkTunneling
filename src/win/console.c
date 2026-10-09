@@ -1,6 +1,9 @@
 /* win/console.c
  * Windows UTF-8 콘솔 입출력(색상, 질문, 종료 시 일시정지).
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 
 static HANDLE g_out, g_in;
@@ -68,3 +71,7 @@ void pause_if_own_console(void)
         ask("", NULL, tmp, sizeof tmp);
     }
 }
+
+#else
+typedef int assm_skip_win_console_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */

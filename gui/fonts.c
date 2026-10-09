@@ -4,6 +4,7 @@
  *   Linux  : Noto Sans CJK / 나눔고딕 / 은 글꼴 (배포판 패키지 fonts-noto-cjk, fonts-nanum 등)
  */
 #include <SDL3/SDL.h>
+#include "platform.h"
 #include "fonts.h"
 
 static bool exists(const char *p)
@@ -15,7 +16,7 @@ static bool exists(const char *p)
 bool find_korean_font(char *out, size_t sz)
 {
     const char *env = SDL_getenv("ASSM_GUI_FONT");
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
     static const char *const names[] = { "malgun.ttf", "malgunsl.ttf", "gulim.ttc", "batang.ttc" };
     const char *windir = SDL_getenv("WINDIR");
 #else
@@ -33,7 +34,7 @@ bool find_korean_font(char *out, size_t sz)
     };
 #endif
     if (env && *env && exists(env)) { SDL_strlcpy(out, env, sz); return true; }
-#ifdef _WIN32
+#if ASSM_OS_WINDOWS
     for (size_t i = 0; i < SDL_arraysize(names); i++) {
         SDL_snprintf(out, sz, "%s\\Fonts\\%s", windir ? windir : "C:\\Windows", names[i]);
         if (exists(out)) return true;

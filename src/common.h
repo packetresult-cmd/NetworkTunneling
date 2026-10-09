@@ -2,7 +2,9 @@
 #ifndef ASSM_COMMON_H
 #define ASSM_COMMON_H
 
-#ifdef _WIN32
+#include "platform.h"
+
+#if ASSM_OS_WINDOWS
 #  define WIN32_LEAN_AND_MEAN
 #  ifndef _WIN32_WINNT
 #    define _WIN32_WINNT 0x0601

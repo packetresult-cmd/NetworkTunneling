@@ -5,6 +5,9 @@
  * "잘못된 클래스입니다 (Invalid class, 0x80041010)" 로 실패하므로, 설치를 시작하기 전에
  * gateway_preflight() 에서 미리 확인하고 원인과 대안을 알려준다.
  */
+#include "platform.h"
+#if ASSM_OS_WINDOWS   /* 이 파일 전체가 Windows 전용 */
+
 #include "assm.h"
 
 /* ------------------------------------------------------------------ 사전 점검 */
@@ -311,3 +314,7 @@ void firewall_list(void)
     trim(out);
     if (*out) pf("  %s\n", out); else pf("  (없음)\n");
 }
+
+#else
+typedef int assm_skip_win_gateway_c;   /* 다른 OS 에서는 빈 번역 단위가 되지 않게 */
+#endif /* ASSM_OS_WINDOWS */
