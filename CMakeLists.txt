@@ -5,6 +5,14 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)          # POSIX API(fork, strtok_r 등)를 위해 GNU 확장 허용
 
+# MSVC: 모든 대상(CLI, GUI, 받아 온 SDL3/SDL3_ttf/FreeType)을 정적 CRT(/MT)로 통일한다.
+# 섞이면 링크 오류(__imp_strtol 등)가 나고, 동적 CRT 는 VC++ 재배포 패키지가 없는 서버에서 실행되지 않는다.
+# FreeType 의 CMake 는 정책 버전이 낮아(3.10) CMP0091 을 기본값 NEW 로 지정해야 이 설정을 따른다.
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+endif()
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "빌드 종류" FORCE)
 endif()
@@ -37,7 +45,6 @@ endif()
 if(MSVC)
   target_compile_options(assm-tunnel PRIVATE /W4 /utf-8)
   target_compile_definitions(assm-tunnel PRIVATE _CRT_SECURE_NO_WARNINGS)
-  set_property(TARGET assm-tunnel PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
   target_link_options(assm-tunnel PRIVATE /MANIFEST:NO)   # 우리 매니페스트와 중복 방지
 else()
   target_compile_options(assm-tunnel PRIVATE -Wall -Wextra)
@@ -100,7 +107,6 @@ if(ASSM_BUILD_GUI)
   if(MSVC)
     target_compile_options(assm-tunnel-gui PRIVATE /W4 /utf-8)
     target_compile_definitions(assm-tunnel-gui PRIVATE _CRT_SECURE_NO_WARNINGS)
-    set_property(TARGET assm-tunnel-gui PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
     target_link_options(assm-tunnel-gui PRIVATE /MANIFEST:NO)
   else()
     target_compile_options(assm-tunnel-gui PRIVATE -Wall -Wextra)
