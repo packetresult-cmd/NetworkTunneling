@@ -12,6 +12,9 @@
 #  include <windows.h>
 #  define PATH_SEP "\\"
 #  define NL       "\r\n"            /* 설정 파일 줄바꿈 */
+#  ifdef _MSC_VER
+#    define strtok_r strtok_s           /* MSVC 에는 strtok_r 이 없다 (같은 시그니처의 strtok_s) */
+#  endif
 #else
 #  ifndef _GNU_SOURCE
 #    define _GNU_SOURCE
