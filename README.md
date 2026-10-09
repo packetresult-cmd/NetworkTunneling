@@ -295,4 +295,7 @@ assm-tunnel verify -target 10.8.0.2 -query-port 27015  # 확인
 - 외부 라이브러리: CLI 는 **없음**(Win32 API / libc + 시스템 도구). GUI 만 공식 libsdl-org 저장소의 SDL3 3.4.18, SDL3_ttf 3.2.2 를 고정 태그로 받습니다.
 - WireGuard 는 공식 배포처 MSI(Authenticode 서명자 "WireGuard LLC" 확인) 또는 배포판 공식 패키지로만 설치합니다.
 - CI(GitHub Actions): Linux 네이티브 + 회귀 테스트, Linux→Windows 크로스(x86_64/i686), Windows MinGW/MSVC, Windows 실기 E2E(WireGuard 설치·WinNAT), GUI(Linux/Windows).
+- 검증 상태
+  - **실제 환경 확인 완료 (Windows VPS + Windows 게임 PC)**: Hyper-V(WinNAT) 활성화 후 `vps-setup` → `gamepc-install`/`gamepc-up` → 외부에서 VPS 공인 IP:27015 로 A2S_INFO 쿼리 시 ARK 서버 응답 수신.
+  - Linux: `tests/linux/run.sh` 가 vps/gamepc 전 과정을 CI 에서 통과(커널 WireGuard·iptables 는 가짜 도구로 대체). 실제 Linux VPS 에서의 NAT 동작은 아직 실기 확인 전입니다.
 - 릴리스: `v*` 태그를 push 하면 `.github/workflows/release.yml` 이 Windows x64 / Linux x86_64 바이너리를 빌드해 GitHub Release 에 올립니다(SHA256SUMS 포함).
