@@ -29,6 +29,7 @@ int main(int argc, char **argv)
         return 0; /* Windows: 상승된 새 프로세스가 이어서 실행 (Linux 는 sudo 로 exec 되어 여기 오지 않음) */
     }
 
+    settings_load();   /* 이전에 저장한 포트 등을 기본값으로 (명령행 옵션이 우선) */
     has_cmd = argc > 1 && argv[1][0] != '-';
     if (has_cmd) {
         if (!parse_opts(argc, argv, 2) || !validate_opts()) { pause_if_own_console(); return 2; }

@@ -121,7 +121,7 @@ static BOOL set_ip_forwarding(DWORD v)
 
 BOOL gateway_apply(void)
 {
-    char s[4096], out[1024], udps[256], tcps[256];
+    char s[8192], out[1024], udps[PORTS_STR_MAX], tcps[PORTS_STR_MAX];
     int i;
 
     step("IP 포워딩 활성화");
@@ -140,8 +140,9 @@ BOOL gateway_apply(void)
     pf("  포워딩: " TUN_VPS ", %s\n", out);
 
     step("WinNAT 구성");
-    ports_str(O.udp, O.nudp, udps, sizeof udps);
-    ports_str(O.tcp, O.ntcp, tcps, sizeof tcps);
+    /* foreach 에 넣으므로 범위가 아니라 하나씩 나열한다 ("7777-7790" 은 PowerShell 에서 뺄셈이 된다) */
+    ports_plain(O.udp, O.nudp, udps, sizeof udps);
+    ports_plain(O.tcp, O.ntcp, tcps, sizeof tcps);
     snprintf(s, sizeof s,
              "Get-NetNatStaticMapping -NatName '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNatStaticMapping -Confirm:$false;"
              "Get-NetNat -Name '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNat -Confirm:$false;"
@@ -158,8 +159,11 @@ BOOL gateway_apply(void)
         say(C_YELLOW, "일부 설정이 이미 적용됐을 수 있습니다. 되돌리려면: vps-uninstall -force\n");
         return FALSE;
     }
-    for (i = 0; i < O.nudp; i++) pf("  UDP %d → %s:%d\n", O.udp[i], O.clientip, O.udp[i]);
-    for (i = 0; i < O.ntcp; i++) pf("  TCP %d → %s:%d\n", O.tcp[i], O.clientip, O.tcp[i]);
+    ports_str(O.udp, O.nudp, udps, sizeof udps);
+    ports_str(O.tcp, O.ntcp, tcps, sizeof tcps);
+    if (O.nudp) pf("  UDP %s → %s (같은 포트)\n", udps, O.clientip);
+    if (O.ntcp) pf("  TCP %s → %s (같은 포트)\n", tcps, O.clientip);
+    (void)i;
     return TRUE;
 }
 
@@ -190,6 +194,16 @@ void gateway_status(void)
     pf("NAT " NAT_NAME "  : %s\n", gateway_present() ? "있음" : "없음");
 }
 
+void gateway_list_ports(void)
+{
+    char out[2048];
+    if (!ps("try{$m=@(Get-NetNatStaticMapping -NatName '" NAT_NAME "' -ErrorAction Stop)}catch{$m=@()};"
+            "$m | Sort-Object Protocol,ExternalPort | ForEach-Object { '  '+$_.Protocol+' '+$_.ExternalPort+' -> '+$_.InternalIPAddress+':'+$_.InternalPort }",
+            out, sizeof out)) out[0] = 0;
+    trim(out);
+    if (*out) pf("  %s\n", out); else pf("  (없음)\n");
+}
+
 /* ------------------------------------------------------------------ Windows 방화벽 */
 
 const char *firewall_label(void) { return "Windows 방화벽"; }
@@ -201,10 +215,20 @@ BOOL firewall_remove(void)
 
 BOOL firewall_rule(const char *name, const char *proto, const char *ports)
 {
-    char s[1024];
+    char s[PORTS_STR_MAX * 2 + 512], quoted[PORTS_STR_MAX * 2];
+    const char *p;
+    size_t k = 0;
+    /* "7777-7790,27015" → '7777-7790','27015' (따옴표 없으면 PowerShell 이 7777-7790 을 뺄셈으로 계산한다) */
+    quoted[k++] = '\'';
+    for (p = ports; *p && k + 4 < sizeof quoted; p++) {
+        if (*p == ',') { quoted[k++] = '\''; quoted[k++] = ','; quoted[k++] = '\''; }
+        else if ((*p >= '0' && *p <= '9') || *p == '-') quoted[k++] = *p;
+    }
+    quoted[k++] = '\'';
+    quoted[k] = 0;
     snprintf(s, sizeof s,
              "New-NetFirewallRule -DisplayName '%s' -Group '" FW_GROUP "' -Direction Inbound -Protocol %s "
-             "-LocalPort %s -Action Allow -Profile Any | Out-Null", name, proto, ports);
+             "-LocalPort %s -Action Allow -Profile Any | Out-Null", name, proto, quoted);
     return ps_step(s, "방화벽 규칙 추가");
 }
 
@@ -213,4 +237,14 @@ int fw_count(void)
     char out[256];
     if (!ps("(Get-NetFirewallRule -Group '" FW_GROUP "' -ErrorAction SilentlyContinue | Measure-Object).Count", out, sizeof out)) return 0;
     return atoi(out);
+}
+
+void firewall_list(void)
+{
+    char out[2048];
+    if (!ps("Get-NetFirewallRule -Group '" FW_GROUP "' -ErrorAction SilentlyContinue | ForEach-Object {"
+            " $f = $_ | Get-NetFirewallPortFilter; '  '+$_.DisplayName+': '+$f.Protocol+' '+(($f.LocalPort) -join ',') }",
+            out, sizeof out)) out[0] = 0;
+    trim(out);
+    if (*out) pf("  %s\n", out); else pf("  (없음)\n");
 }

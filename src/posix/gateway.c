@@ -60,10 +60,27 @@ BOOL gateway_preflight(BOOL install_missing)
 
 /* ------------------------------------------------------------------ NAT 규칙 (터널 설정의 PostUp/PostDown) */
 
+/* 포트 배열(오름차순)의 연속 구간마다 DNAT 규칙 하나: 단일 "--dport P → IP:P", 범위 "--dport A:B → IP" (포트 유지) */
+static void emit_dnat(char *out, size_t sz, const char *key, const char *op, const char *ext, const char *proto, const int *a, int n)
+{
+    char l[512];
+    for (int i = 0; i < n;) {
+        int j = i;
+        while (j + 1 < n && a[j + 1] == a[j] + 1) j++;
+        if (i == j)
+            snprintf(l, sizeof l, "%s = iptables -t nat %s PREROUTING -i %s -p %s --dport %d -j DNAT --to-destination %s:%d" NL,
+                     key, op, ext, proto, a[i], O.clientip, a[i]);
+        else
+            snprintf(l, sizeof l, "%s = iptables -t nat %s PREROUTING -i %s -p %s --dport %d:%d -j DNAT --to-destination %s" NL,
+                     key, op, ext, proto, a[i], a[j], O.clientip);
+        strncat(out, l, sz - strlen(out) - 1);
+        i = j + 1;
+    }
+}
+
 static void emit_rules(char *out, size_t sz, const char *key, const char *op, const char *ext)
 {
     char l[512];
-    int i;
     /* op: "-A"(추가) 또는 "-D"(삭제). FORWARD 는 앞에 끼워 넣는다(-I) */
     const char *fwd = !strcmp(op, "-A") ? "-I" : "-D";
 
@@ -73,16 +90,8 @@ static void emit_rules(char *out, size_t sz, const char *key, const char *op, co
     strncat(out, l, sz - strlen(out) - 1);
     snprintf(l, sizeof l, "%s = iptables %s FORWARD -o %%i -j ACCEPT" NL, key, fwd);
     strncat(out, l, sz - strlen(out) - 1);
-    for (i = 0; i < O.nudp; i++) {
-        snprintf(l, sizeof l, "%s = iptables -t nat %s PREROUTING -i %s -p udp --dport %d -j DNAT --to-destination %s:%d" NL,
-                 key, op, ext, O.udp[i], O.clientip, O.udp[i]);
-        strncat(out, l, sz - strlen(out) - 1);
-    }
-    for (i = 0; i < O.ntcp; i++) {
-        snprintf(l, sizeof l, "%s = iptables -t nat %s PREROUTING -i %s -p tcp --dport %d -j DNAT --to-destination %s:%d" NL,
-                 key, op, ext, O.tcp[i], O.clientip, O.tcp[i]);
-        strncat(out, l, sz - strlen(out) - 1);
-    }
+    emit_dnat(out, sz, key, op, ext, "udp", O.udp, O.nudp);
+    emit_dnat(out, sz, key, op, ext, "tcp", O.tcp, O.ntcp);
 }
 
 void gateway_conf_extra(char *out, size_t sz)
@@ -118,8 +127,13 @@ BOOL gateway_apply(void)
         say(C_RED, "NAT 규칙이 적용되지 않았습니다. 'wg-quick@" TUN_VPS "' 로그를 확인하세요.\n");
         return FALSE;
     }
-    for (int i = 0; i < O.nudp; i++) pf("  UDP %d → %s:%d\n", O.udp[i], O.clientip, O.udp[i]);
-    for (int i = 0; i < O.ntcp; i++) pf("  TCP %d → %s:%d\n", O.tcp[i], O.clientip, O.tcp[i]);
+    {
+        char ps_[PORTS_STR_MAX];
+        ports_str(O.udp, O.nudp, ps_, sizeof ps_);
+        if (O.nudp) pf("  UDP %s → %s (같은 포트)\n", ps_, O.clientip);
+        ports_str(O.tcp, O.ntcp, ps_, sizeof ps_);
+        if (O.ntcp) pf("  TCP %s → %s (같은 포트)\n", ps_, O.clientip);
+    }
     return TRUE;
 }
 
@@ -153,6 +167,29 @@ void gateway_status(void)
     pf("NAT (%s) : %s\n", O.subnet, nat ? "있음" : "없음");
 }
 
+/* iptables PREROUTING 의 DNAT 규칙 중 게임 PC 로 가는 것만 보여준다 */
+void gateway_list_ports(void)
+{
+    char out[16384], *line, *save = NULL;
+    int shown = 0;
+    if (run("iptables -t nat -S PREROUTING", NULL, out, sizeof out, NULL)) {
+        for (line = strtok_r(out, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            const char *p = strstr(line, " -p "), *d = strstr(line, "--dport "), *t = strstr(line, "--to-destination ");
+            char proto[8] = "", dport[24] = "", to[64] = "";
+            if (!p || !d || !t || !strstr(line, "DNAT")) continue;
+            sscanf(p + 4, "%7s", proto);
+            sscanf(d + 8, "%23s", dport);
+            sscanf(t + 17, "%63s", to);
+            if (strncmp(to, O.clientip, strlen(O.clientip))) continue;   /* 게임 PC 로 가는 규칙만 */
+            for (char *c = proto; *c; c++) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
+            for (char *c = dport; *c; c++) if (*c == ':') *c = '-';
+            pf("  %s %s -> %s\n", proto, dport, to);
+            shown++;
+        }
+    }
+    if (!shown) pf("  (없음)\n");
+}
+
 /* ------------------------------------------------------------------ 호스트 방화벽 (ufw / firewalld) */
 
 typedef enum { FW_NONE, FW_UFW, FW_FIREWALLD } FwBackend;
@@ -176,8 +213,8 @@ const char *firewall_label(void)
 
 static void records_path(char *out, size_t sz) { join(out, sz, g_workdir, "firewall.rules"); }
 
-/* 열었던 규칙을 "backend proto port" 줄로 기록해 두었다가 제거 때 그대로 되돌린다 */
-static void record(const char *backend, const char *proto, int port)
+/* 열었던 규칙을 "backend proto 포트(또는 A-B)" 줄로 기록해 두었다가 제거 때 그대로 되돌린다 */
+static void record(const char *backend, const char *proto, const char *spec)
 {
     char p[MAX_PATH], *old, *neu;
     size_t n;
@@ -186,19 +223,39 @@ static void record(const char *backend, const char *proto, int port)
     n = (old ? strlen(old) : 0) + 64;
     neu = (char *)malloc(n);
     if (!neu) { free(old); return; }
-    snprintf(neu, n, "%s%s %s %d\n", old ? old : "", backend, proto, port);
+    snprintf(neu, n, "%s%s %s %s\n", old ? old : "", backend, proto, spec);
     write_file(p, neu);
     free(old);
     free(neu);
 }
 
+/* 포트 표기: ufw 는 범위를 "A:B", firewalld 는 "A-B" 로 쓴다 */
+static void fw_cmd(char *cmd, size_t sz, FwBackend be, BOOL add, const char *proto, const char *spec)
+{
+    char s[24];
+    snprintf(s, sizeof s, "%s", spec);
+    if (be == FW_UFW) {
+        for (char *c = s; *c; c++) if (*c == '-') *c = ':';
+        snprintf(cmd, sz, "ufw %sallow %s/%s", add ? "" : "delete ", s, proto);
+    } else {
+        snprintf(cmd, sz, "firewall-cmd --permanent --%s-port=%s/%s", add ? "add" : "remove", s, proto);
+    }
+}
+
+static BOOL valid_spec(const char *s)
+{
+    int lo, hi;
+    char extra;
+    if (sscanf(s, "%d-%d%c", &lo, &hi, &extra) == 2) return lo >= 1 && hi <= 65535 && lo <= hi;
+    return sscanf(s, "%d%c", &lo, &extra) == 1 && lo >= 1 && lo <= 65535;
+}
+
 BOOL firewall_rule(const char *name, const char *proto, const char *ports)
 {
     FwBackend be = fw_backend();
-    char list[256], lp[8], cmd[256], out[512], *tok, *save = NULL;
+    char list[PORTS_STR_MAX], lp[8], cmd[256], out[512], *tok, *save = NULL;
     size_t i;
     DWORD code = 1;
-    BOOL reload = FALSE;
 
     (void)name;
     if (be == FW_NONE) return TRUE;
@@ -206,34 +263,31 @@ BOOL firewall_rule(const char *name, const char *proto, const char *ports)
     lp[i] = 0;
     snprintf(list, sizeof list, "%s", ports);
     for (tok = strtok_r(list, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-        int port = atoi(tok);
-        if (port < 1 || port > 65535) continue;
-        if (be == FW_UFW) snprintf(cmd, sizeof cmd, "ufw allow %d/%s", port, lp);
-        else snprintf(cmd, sizeof cmd, "firewall-cmd --permanent --add-port=%d/%s", port, lp), reload = TRUE;
+        if (!valid_spec(tok)) continue;
+        fw_cmd(cmd, sizeof cmd, be, TRUE, lp, tok);
         if (!run(cmd, NULL, out, sizeof out, &code) || code != 0) {
             trim(out);
             say(C_RED, "방화벽 규칙 추가 실패: %s\n", out);
             return FALSE;
         }
-        record(be == FW_UFW ? "ufw" : "firewalld", lp, port);
+        record(be == FW_UFW ? "ufw" : "firewalld", lp, tok);
     }
-    if (reload) run_ok("firewall-cmd --reload");
+    if (be == FW_FIREWALLD) run_ok("firewall-cmd --reload");
     return TRUE;
 }
 
 BOOL firewall_remove(void)
 {
-    char p[MAX_PATH], *t, *line, *save = NULL, cmd[256], be[16], proto[8];
-    int port;
+    char p[MAX_PATH], *t, *line, *save = NULL, cmd[256], be[16], proto[8], spec[24];
     BOOL reload = FALSE;
 
     records_path(p, sizeof p);
     t = read_file(p);
     if (!t) return TRUE;
     for (line = strtok_r(t, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-        if (sscanf(line, "%15s %7s %d", be, proto, &port) != 3) continue;
-        if (!strcmp(be, "ufw")) snprintf(cmd, sizeof cmd, "ufw delete allow %d/%s", port, proto);
-        else { snprintf(cmd, sizeof cmd, "firewall-cmd --permanent --remove-port=%d/%s", port, proto); reload = TRUE; }
+        if (sscanf(line, "%15s %7s %23s", be, proto, spec) != 3 || !valid_spec(spec)) continue;
+        fw_cmd(cmd, sizeof cmd, !strcmp(be, "ufw") ? FW_UFW : FW_FIREWALLD, FALSE, proto, spec);
+        if (strcmp(be, "ufw")) reload = TRUE;
         run_ok(cmd);
     }
     if (reload) run_ok("firewall-cmd --reload");
@@ -252,4 +306,18 @@ int fw_count(void)
     for (c = t; *c; c++) if (*c == '\n') n++;
     free(t);
     return n;
+}
+
+void firewall_list(void)
+{
+    char p[MAX_PATH], *t, *line, *save = NULL, be[16], proto[8], spec[24];
+    int shown = 0;
+    records_path(p, sizeof p);
+    t = read_file(p);
+    if (t) {
+        for (line = strtok_r(t, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
+            if (sscanf(line, "%15s %7s %23s", be, proto, spec) == 3) { pf("  %s: %s %s\n", be, proto, spec); shown++; }
+        free(t);
+    }
+    if (!shown) pf("  (없음%s)\n", fw_backend() == FW_NONE ? " - 활성 ufw/firewalld 없음" : "");
 }

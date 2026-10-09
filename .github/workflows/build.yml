@@ -134,8 +134,22 @@ jobs:
         run: |
           Get-NetNat -Name ASSM-Tunnel | Format-List Name,InternalIPInterfaceAddressPrefix
           Get-NetNatStaticMapping -NatName ASSM-Tunnel | Format-Table Protocol,ExternalPort,InternalIPAddress,InternalPort
-      - name: vps-setup again (idempotent, reuses keys)
-        run: '& $env:EXE vps-setup -public-ip 203.0.113.5 -udp 7777,27015'
+      - name: vps-setup again without -udp (ports come from settings.conf)
+        run: '& $env:EXE vps-setup -public-ip 203.0.113.5'
+      - name: ports (show)
+        run: '& $env:EXE ports'
+      - name: ports change to a range + more than 3 ports
+        run: '& $env:EXE ports -udp 7777-7790,27015-27016 -tcp 27020'
+      - name: NAT has 16 UDP + 1 TCP mappings, firewall rule has the range
+        run: |
+          $m = @(Get-NetNatStaticMapping -NatName ASSM-Tunnel)
+          $u = @($m | Where-Object Protocol -eq 'UDP').Count; $t = @($m | Where-Object Protocol -eq 'TCP').Count
+          Write-Host "UDP=$u TCP=$t"
+          if ($u -ne 16 -or $t -ne 1) { throw "unexpected mapping count" }
+          $f = Get-NetFirewallRule -DisplayName 'ASSM Tunnel - Game UDP' | Get-NetFirewallPortFilter
+          Write-Host "firewall LocalPort: $($f.LocalPort -join ',')"
+          if (-not ($f.LocalPort -contains '7777-7790')) { throw "range missing in firewall rule" }
+          Get-Content "$env:ProgramData\ASSM-Tunnel\settings.conf"
       - name: Keep client config for game-PC test
         run: Copy-Item "$env:ProgramData\ASSM-Tunnel\client-gamepc.conf" "$env:RUNNER_TEMP\client-gamepc.conf"
       - name: vps-uninstall

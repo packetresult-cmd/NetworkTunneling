@@ -61,6 +61,26 @@ assm-tunnel.exe verify -target <VPS 공인IP> -steam-key <Steam Web API 키>
 ```
 Steam 목록에는 서버 시작 후 5~10분 뒤에 나타날 수 있습니다. 쿼리 포트 기본값은 27015(`-query-port` 로 변경).
 
+## 열 포트 정하기 (UDP/TCP)
+어떤 포트를 열지는 `-udp` / `-tcp` 로 정하고, **한 번 정하면 `settings.conf` 에 저장되어 다음 실행에도 유지**됩니다.
+개수 제한은 프로토콜별 256개이고, 범위(`7777-7790`)를 쓸 수 있습니다.
+
+| 용도 (ARK 기준) | 기본 포트 | 프로토콜 |
+|---|---|---|
+| 게임 | 7777 | UDP |
+| Raw UDP (게임 + 1) | 7778 | UDP |
+| 서버 목록 쿼리 | 27015 | UDP |
+| RCON (선택) | 27020 | TCP |
+
+서버를 여러 대(클러스터) 돌리면 서버마다 포트를 다르게 주고 모두 열어야 합니다. 예: 3대 → `-udp 7777-7782,27015-27017`.
+
+```
+assm-tunnel ports                                  # 저장된 설정 + 실제 적용된 포트 전달/방화벽 보기
+assm-tunnel ports -udp 7777-7782,27015-27017       # 바로 변경 적용 (VPS: 같은 키로 재구성, 게임 PC: 방화벽만)
+assm-tunnel ports -tcp 27020                       # TCP 추가 ('-' 를 주면 없음)
+```
+포트를 바꾸면 **VPS 와 게임 PC 양쪽**, 그리고 클라우드 방화벽(Azure NSG 등)에도 같은 포트를 열어야 합니다.
+
 ## 평소 사용
 | 하고 싶은 일 | 명령 |
 |---|---|
@@ -85,7 +105,7 @@ VPS 를 먼저 지우면 게임 PC 의 인터넷이 끊깁니다. 프로그램�
 | `-config <경로>` | — | gamepc-install |
 | `-public-ip <IP>` | 자동 감지 | vps-setup |
 | `-wg-port <N>` | 51820 | vps-setup |
-| `-udp a,b,..` / `-tcp a,b,..` | 7777,7778,27015 / 없음 | vps-setup, gamepc-install |
+| `-udp 목록` / `-tcp 목록` | 7777,7778,27015 / 없음 | vps-setup, gamepc-install, ports (범위 `7777-7790` 가능, 최대 256개, `-` = 없음, 저장됨) |
 | `-subnet` `-server-ip` `-client-ip` | 10.8.0.0/24, .1, .2 | vps-setup |
 | `-dns` `-mtu` | 1.1.1.1, 1420 | vps-setup |
 | `-regenerate` | — | vps-setup (키 재생성, 게임 PC 설정도 새로 설치해야 함) |

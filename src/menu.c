@@ -5,7 +5,7 @@
 
 static void menu_ports(const char *label, int *arr, int *n)
 {
-    char def[256], v[256];
+    char def[PORTS_STR_MAX], v[PORTS_STR_MAX];
     ports_str(arr, *n, def, sizeof def);
     for (;;) {
         ask(label, def, v, sizeof v);
@@ -29,6 +29,7 @@ int menu(void)
            " [게임 PC]\n"
            " 5) 설정 설치   6) 터널 켜기   7) 터널 끄기   8) 상태   9) 제거\n"
            " [공통]\n"
+           " p) 열 포트 보기/변경\n"
            " v) 검증 (A2S / Steam 목록)\n"
            " 0) 종료\n");
         ask("선택", NULL, c, sizeof c);
@@ -63,6 +64,16 @@ int menu(void)
             ask("설정 폴더(개인키)는 유지? (y/N)", "n", v, sizeof v); O.keep_config = (v[0] == 'y' || v[0] == 'Y');
             rc = cmd_gamepc_uninstall();
             break;
+        case 'p': case 'P':
+            cmd_ports();
+            ask("포트를 바꿀까요? (y/N)", "n", v, sizeof v);
+            if (v[0] == 'y' || v[0] == 'Y') {
+                menu_ports("UDP 포트 ('-' = 없음)", O.udp, &O.nudp);
+                menu_ports("TCP 포트 ('-' = 없음)", O.tcp, &O.ntcp);
+                O.ports_given = 1;
+                rc = cmd_ports();
+            }
+            break;
         case 'v': case 'V':
             ask("확인할 주소 (VPS 에서는 10.8.0.2, 외부에서는 VPS 공인 IP)", O.target, O.target, sizeof O.target);
             ask("쿼리 포트", "27015", v, sizeof v); O.qport = atoi(v);
@@ -73,6 +84,6 @@ int menu(void)
         default: say(C_YELLOW, "잘못된 선택입니다.\n"); continue;
         }
         if (rc) say(C_YELLOW, "(종료 코드 %d)\n", rc);
-        O.force = 0; O.purge = 0; O.disable_routing = 0; O.keep_config = 0; O.regenerate = 0;
+        O.ports_given = 0; O.force = 0; O.purge = 0; O.disable_routing = 0; O.keep_config = 0; O.regenerate = 0;
     }
 }

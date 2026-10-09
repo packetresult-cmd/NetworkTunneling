@@ -49,7 +49,14 @@ void rmtree(const char *dir)
     rmdir(dir);
 }
 
+/* 폴더는 root 만 쓰기(0755). 개인키가 든 파일은 write_file() 이 0600 으로 만든다.
+ * settings.conf 처럼 비밀이 아닌 파일은 GUI 가 root 권한 없이 읽을 수 있게 한다 */
 void lock_dir(const char *dir)
 {
-    chmod(dir, 0700);
+    chmod(dir, 0755);
+}
+
+void make_world_readable(const char *path)
+{
+    chmod(path, 0644);
 }

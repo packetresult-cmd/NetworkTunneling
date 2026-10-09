@@ -12,10 +12,12 @@ BOOL gateway_present(void);            /* 이 프로그램이 만든 NAT 구성�
 BOOL gateway_remove(void);             /* NAT 구성 제거 */
 BOOL gateway_disable_routing(void);    /* IP 포워딩 끄기 */
 void gateway_status(void);             /* NAT 상태 한 줄 출력 */
+void gateway_list_ports(void);         /* 실제로 적용된 포트 전달(DNAT) 목록 출력 */
 
 const char *firewall_label(void);      /* 화면 표시용 이름 */
 BOOL firewall_remove(void);
 BOOL firewall_rule(const char *name, const char *proto, const char *ports);   /* ports: "7777,7778" */
 int  fw_count(void);
+void firewall_list(void);              /* 이 프로그램이 연 방화벽 규칙 목록 출력 */
 
 #endif

@@ -15,9 +15,11 @@ int cmd_vps_check(void)
 
 int cmd_vps_setup(void)
 {
-    char keyfile[MAX_PATH], sconf[MAX_PATH], cconf[MAX_PATH], pub[64], *kj = NULL, text[8192], extra[4096], out[1024];
+    char keyfile[MAX_PATH], sconf[MAX_PATH], cconf[MAX_PATH], pub[64], *kj = NULL, text[8192], out[1024];
+    /* 포트가 많으면(최대 256개 x 2) Linux PostUp/PostDown 규칙이 길어지므로 넉넉한 정적 버퍼 */
+    static char extra[256 * 1024], server_text[sizeof extra + 4096];
     KeyPair srv, cli;
-    char udps[256], tcps[256], prefix[8];
+    char udps[PORTS_STR_MAX], tcps[PORTS_STR_MAX], prefix[8];
     BOOL reuse = FALSE;
 
     step("사전 확인");
@@ -63,11 +65,11 @@ int cmd_vps_setup(void)
 
     step("WireGuard 서버 터널 설치");
     gateway_conf_extra(extra, sizeof extra);
-    snprintf(text, sizeof text,
+    snprintf(server_text, sizeof server_text,
              "[Interface]" NL "PrivateKey = %s" NL "ListenPort = %d" NL "Address = %s/%s" NL "%s" NL
              "[Peer]" NL "# 게임 PC" NL "PublicKey = %s" NL "AllowedIPs = %s/32" NL,
              srv.priv, O.wgport, O.serverip, prefix, extra, cli.pub, O.clientip);
-    if (!write_file(sconf, text)) { say(C_RED, "서버 설정 저장 실패\n"); return 1; }
+    if (!write_file(sconf, server_text)) { say(C_RED, "서버 설정 저장 실패\n"); return 1; }
     if (!tunnel_remove(TUN_VPS)) { say(C_RED, "기존 터널을 제거하지 못했습니다.\n"); return 1; }
     if (!tunnel_install(TUN_VPS, sconf)) { say(C_RED, "터널 설치 실패\n"); return 1; }
     if (!tunnel_wait_ready(TUN_VPS, 30000)) {
@@ -95,8 +97,11 @@ int cmd_vps_setup(void)
              cli.priv, O.clientip, prefix, O.dns, O.mtu, srv.pub, pub, O.wgport);
     if (!write_file(cconf, text)) { say(C_RED, "클라이언트 설정 저장 실패\n"); return 1; }
 
+    if (!settings_save("vps", pub)) warn("설정(settings.conf)을 저장하지 못했습니다.");
+
     pf("\n");
     say(C_GREEN, "완료.\n");
+    pf("  열린 포트          : UDP %s%s%s\n", *udps ? udps : "(없음)", O.ntcp ? " / TCP " : "", O.ntcp ? tcps : "");
     pf("  게임 PC 설정 파일 : %s\n", cconf);
     pf("    → 개인키가 들어 있으니 안전한 방법(RDP 클립보드/드라이브, scp 등)으로 게임 PC에 옮기세요.\n\n");
     say(C_YELLOW, "남은 작업 (클라우드 방화벽: Azure NSG / AWS 보안 그룹 / 호스팅 패널의 인바운드 규칙):\n");
@@ -116,6 +121,8 @@ int cmd_vps_status(void)
         if (run(cmd, NULL, out, sizeof out, NULL)) { trim(out); pf("%s\n", out); }
     }
     gateway_status();
+    pf("포트 전달:\n");
+    gateway_list_ports();
     pf("방화벽 규칙(%s) : %d개\n", firewall_label(), fw_count());
     return 0;
 }

@@ -51,7 +51,8 @@ typedef unsigned long DWORD;
 #define TUN_VPS          "assm-gw"       /* VPS 쪽 터널 이름 */
 #define NAT_NAME         "ASSM-Tunnel"   /* WinNAT 이름 (Windows) */
 #define FW_GROUP         "ASSM Tunnel"   /* 방화벽 규칙 그룹 */
-#define MAX_PORTS        32
+#define MAX_PORTS        256             /* 프로토콜별 최대 포트 수 (범위 7777-7790 포함) */
+#define PORTS_STR_MAX    2048            /* 포트 목록 문자열 버퍼 크기 */
 
 /* 명령행/메뉴에서 받은 모든 옵션 */
 typedef struct {
@@ -60,6 +61,7 @@ typedef struct {
     int  mtu;
     int  udp[MAX_PORTS], nudp, tcp[MAX_PORTS], ntcp;
     int  regenerate, purge, disable_routing, force, keep_config, no_auto_install;
+    int  ports_given;               /* 명령행에서 -udp/-tcp 를 직접 줬는가 */
     char config[MAX_PATH], target[128], steamkey[128], wgver[32], extif[32];
     int  qport, timeout_ms;
 } Opts;

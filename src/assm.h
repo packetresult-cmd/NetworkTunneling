@@ -13,4 +13,5 @@
 #include "commands.h"
 #include "admin.h"
 #include "cli.h"
+#include "settings.h"
 #endif

@@ -53,3 +53,9 @@ void lock_dir(const char *dir)
     snprintf(cmd, sizeof cmd, "icacls \"%s\" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F", dir);
     run_ok(cmd);
 }
+
+/* Windows: 작업 폴더 ACL(관리자/SYSTEM)을 그대로 둔다. GUI 도 관리자 권한으로 실행된다 */
+void make_world_readable(const char *path)
+{
+    (void)path;
+}

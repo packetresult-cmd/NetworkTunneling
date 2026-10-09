@@ -23,7 +23,7 @@ static BOOL gamepc_endpoint(char *host, size_t sz)
 
 int cmd_gamepc_install(void)
 {
-    char dst[MAX_PATH], ports[256], *t, *adapted;
+    char dst[MAX_PATH], ports[PORTS_STR_MAX], *t, *adapted;
 
     if (!*O.config || !file_exists(O.config)) { say(C_RED, "-config 로 VPS에서 만든 client-gamepc.conf 경로를 지정하세요.\n"); return 1; }
     t = read_file(O.config);
@@ -47,6 +47,7 @@ int cmd_gamepc_install(void)
     if (!firewall_remove()) return 1;
     if (O.nudp) { ports_str(O.udp, O.nudp, ports, sizeof ports); if (!firewall_rule("ASSM Tunnel - ARK UDP", "UDP", ports)) return 1; }
     if (O.ntcp) { ports_str(O.tcp, O.ntcp, ports, sizeof ports); if (!firewall_rule("ASSM Tunnel - ARK TCP", "TCP", ports)) return 1; }
+    if (!settings_save("gamepc", NULL)) warn("설정(settings.conf)을 저장하지 못했습니다.");
     say(C_GREEN, "완료. 다음: 터널 켜기 (gamepc-up)\n");
     return 0;
 }
