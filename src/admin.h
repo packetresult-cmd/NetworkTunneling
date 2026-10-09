@@ -1,9 +1,11 @@
-/* admin.h - 관리자 권한 */
+/* admin.h - 관리자(root) 권한 */
 #ifndef ASSM_ADMIN_H
 #define ASSM_ADMIN_H
 #include "common.h"
 
 BOOL is_admin(void);
-BOOL relaunch_elevated(void);   /* runas 로 자기 자신을 다시 실행 */
+/* Windows: runas 로 새 프로세스를 띄우고 TRUE. Linux: sudo 로 exec (성공하면 돌아오지 않음) */
+BOOL relaunch_elevated(int argc, char **argv);
+const char *admin_hint(void);          /* 권한 부족 시 안내 문구 */
 
 #endif

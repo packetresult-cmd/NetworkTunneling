@@ -1,31 +1,37 @@
 /* cmd_vps.c
- * 명령: vps-setup / vps-status / vps-uninstall.
+ * 명령: vps-check / vps-setup / vps-status / vps-uninstall.
+ * 플랫폼별 차이(Windows: WinNAT, Linux: iptables)는 gateway.h / tunnel.h 뒤에 숨겨져 있다.
  */
 #include "assm.h"
 
+int cmd_vps_check(void)
+{
+    step("VPS 게이트웨이 사전 점검");
+    if (wg_installed()) pf("  WireGuard: 설치됨\n"); else pf("  WireGuard: 없음 (vps-setup 이 자동으로 설치합니다)\n");
+    if (!gateway_preflight(FALSE)) return 1;
+    say(C_GREEN, "점검 통과: vps-setup 을 실행할 수 있습니다.\n");
+    return 0;
+}
+
 int cmd_vps_setup(void)
 {
-    char keyfile[MAX_PATH], sconf[MAX_PATH], cconf[MAX_PATH], pub[64], *kj = NULL, text[2048], s[4096], out[1024];
+    char keyfile[MAX_PATH], sconf[MAX_PATH], cconf[MAX_PATH], pub[64], *kj = NULL, text[8192], out[1024];
+    /* 포트가 많으면(최대 256개 x 2) Linux PostUp/PostDown 규칙이 길어지므로 넉넉한 정적 버퍼 */
+    static char extra[256 * 1024], server_text[sizeof extra + 4096];
     KeyPair srv, cli;
-    char udps[256], tcps[256], prefix[8];
+    char udps[PORTS_STR_MAX], tcps[PORTS_STR_MAX], prefix[8];
     BOOL reuse = FALSE;
-    int i;
 
     step("사전 확인");
     if (!ensure_wireguard()) return 1;
-    if (!ps("if(-not (Get-Command New-NetNat -ErrorAction SilentlyContinue)){throw 'WinNAT (New-NetNat) is not available on this Windows.'};"
-            "$o=@(Get-NetNat -ErrorAction SilentlyContinue | Where-Object Name -ne '" NAT_NAME "');"
-            "if($o.Count){throw ('Another NAT network exists: ' + ($o.Name -join ', ') + '. WinNAT supports only one; remove it first.')}",
-            out, sizeof out)) {
-        trim(out);
-        say(C_RED, "WinNAT 사용 불가 또는 다른 NAT 존재: %s\n", out);
-        return 1;
-    }
+    if (!gateway_preflight(TRUE)) return 1;
     if (!ensure_workdir()) return 1;
     join(keyfile, sizeof keyfile, g_workdir, "keys.json");
     join(sconf, sizeof sconf, g_workdir, TUN_VPS ".conf");
     join(cconf, sizeof cconf, g_workdir, "client-gamepc.conf");
     snprintf(prefix, sizeof prefix, "%s", strchr(O.subnet, '/') + 1);
+    ports_str(O.udp, O.nudp, udps, sizeof udps);
+    ports_str(O.tcp, O.ntcp, tcps, sizeof tcps);
 
     step("키 준비");
     if (!O.regenerate && (kj = read_file(keyfile)) != NULL) {
@@ -38,10 +44,10 @@ int cmd_vps_setup(void)
     if (reuse) {
         pf("  기존 키 재사용\n");
     } else {
-        if (!gen_keypair(&srv) || !gen_keypair(&cli)) { say(C_RED, "키 생성 실패 (wg.exe)\n"); return 1; }
+        if (!gen_keypair(&srv) || !gen_keypair(&cli)) { say(C_RED, "키 생성 실패 (wg)\n"); return 1; }
         snprintf(text, sizeof text,
-                 "{\r\n  \"Server\": {\r\n    \"Private\": \"%s\",\r\n    \"Public\": \"%s\"\r\n  },\r\n"
-                 "  \"Client\": {\r\n    \"Private\": \"%s\",\r\n    \"Public\": \"%s\"\r\n  }\r\n}\r\n",
+                 "{" NL "  \"Server\": {" NL "    \"Private\": \"%s\"," NL "    \"Public\": \"%s\"" NL "  }," NL
+                 "  \"Client\": {" NL "    \"Private\": \"%s\"," NL "    \"Public\": \"%s\"" NL "  }" NL "}" NL,
                  srv.priv, srv.pub, cli.priv, cli.pub);
         if (!write_file(keyfile, text)) { say(C_RED, "keys.json 저장 실패\n"); return 1; }
         pf("  새 키 생성 (게임 PC 설정도 새로 적용해야 합니다)\n");
@@ -58,52 +64,24 @@ int cmd_vps_setup(void)
     pf("  VPS 공인 IP: %s\n", pub);
 
     step("WireGuard 서버 터널 설치");
-    snprintf(text, sizeof text,
-             "[Interface]\r\nPrivateKey = %s\r\nListenPort = %d\r\nAddress = %s/%s\r\n\r\n"
-             "[Peer]\r\n# 게임 PC\r\nPublicKey = %s\r\nAllowedIPs = %s/32\r\n",
-             srv.priv, O.wgport, O.serverip, prefix, cli.pub, O.clientip);
-    if (!write_file(sconf, text)) { say(C_RED, "서버 설정 저장 실패\n"); return 1; }
-    if (!tunnel_remove(TUN_VPS)) { say(C_RED, "기존 터널 서비스를 제거하지 못했습니다.\n"); return 1; }
-    if (!tunnel_install(sconf)) { say(C_RED, "터널 서비스 설치 실패\n"); return 1; }
-    for (i = 0; i < 60 && !adapter_exists(TUN_VPS); i++) Sleep(500);
-    if (!adapter_exists(TUN_VPS)) { say(C_RED, "터널 어댑터(" TUN_VPS ")가 올라오지 않았습니다. 이벤트 뷰어를 확인하세요.\n"); return 1; }
-    pf("  어댑터 " TUN_VPS " 활성\n");
-
-    step("IP 포워딩 활성화");
-    if (!set_ip_forwarding(1)) { say(C_RED, "레지스트리(IPEnableRouter) 설정 실패\n"); return 1; }
-    if (!ps("$t='" TUN_VPS "';"
-            "$e=(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 | Where-Object InterfaceAlias -ne $t | "
-            "Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).InterfaceMetric } | "
-            "Select-Object -First 1).InterfaceAlias;"
-            "if(-not $e){throw 'No external interface with a default route was found.'};"
-            "foreach($a in @($t,$e)){Set-NetIPInterface -InterfaceAlias $a -AddressFamily IPv4 -Forwarding Enabled};"
-            "[Console]::Out.Write($e)", out, sizeof out)) {
-        trim(out);
-        say(C_RED, "인터페이스 포워딩 설정 실패: %s\n", out);
+    gateway_conf_extra(extra, sizeof extra);
+    snprintf(server_text, sizeof server_text,
+             "[Interface]" NL "PrivateKey = %s" NL "ListenPort = %d" NL "Address = %s/%s" NL "%s" NL
+             "[Peer]" NL "# 게임 PC" NL "PublicKey = %s" NL "AllowedIPs = %s/32" NL,
+             srv.priv, O.wgport, O.serverip, prefix, extra, cli.pub, O.clientip);
+    if (!write_file(sconf, server_text)) { say(C_RED, "서버 설정 저장 실패\n"); return 1; }
+    if (!tunnel_remove(TUN_VPS)) { say(C_RED, "기존 터널을 제거하지 못했습니다.\n"); return 1; }
+    if (!tunnel_install(TUN_VPS, sconf)) { say(C_RED, "터널 설치 실패\n"); return 1; }
+    if (!tunnel_wait_ready(TUN_VPS, 30000)) {
+        say(C_RED, "터널 인터페이스(" TUN_VPS ")가 30초 안에 올라오지 않았습니다.\n");
+        tunnel_diagnose(TUN_VPS);
         return 1;
     }
-    pf("  포워딩: " TUN_VPS ", %s\n", out);
+    pf("  인터페이스 " TUN_VPS " 활성\n");
 
-    step("WinNAT 구성");
-    ports_str(O.udp, O.nudp, udps, sizeof udps);
-    ports_str(O.tcp, O.ntcp, tcps, sizeof tcps);
-    snprintf(s, sizeof s,
-             "Get-NetNatStaticMapping -NatName '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNatStaticMapping -Confirm:$false;"
-             "Get-NetNat -Name '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNat -Confirm:$false;"
-             "New-NetNat -Name '" NAT_NAME "' -InternalIPInterfaceAddressPrefix '%s' | Out-Null;", O.subnet);
-    if (O.nudp)
-        snprintf(s + strlen(s), sizeof s - strlen(s),
-                 "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol UDP -ExternalIPAddress '0.0.0.0/24' "
-                 "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", udps, O.clientip);
-    if (O.ntcp)
-        snprintf(s + strlen(s), sizeof s - strlen(s),
-                 "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol TCP -ExternalIPAddress '0.0.0.0/24' "
-                 "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", tcps, O.clientip);
-    if (!ps_step(s, "NAT 구성")) return 1;
-    for (i = 0; i < O.nudp; i++) pf("  UDP %d → %s:%d\n", O.udp[i], O.clientip, O.udp[i]);
-    for (i = 0; i < O.ntcp; i++) pf("  TCP %d → %s:%d\n", O.tcp[i], O.clientip, O.tcp[i]);
+    if (!gateway_apply()) return 1;
 
-    step("Windows 방화벽");
+    step("%s", firewall_label());
     if (!firewall_remove()) return 1;
     snprintf(out, sizeof out, "%d", O.wgport);
     if (!firewall_rule("ASSM Tunnel - WireGuard", "UDP", out)) return 1;
@@ -113,86 +91,77 @@ int cmd_vps_setup(void)
     step("게임 PC용 설정 생성");
     /* 0.0.0.0/0 대신 /1 두 개: wireguard-windows 의 자동 킬스위치(LAN 차단)를 피하면서 전체 트래픽을 터널로 보냄 */
     snprintf(text, sizeof text,
-             "[Interface]\r\nPrivateKey = %s\r\nAddress = %s/%s\r\nDNS = %s\r\nMTU = %d\r\n\r\n"
-             "[Peer]\r\n# ASSM 게이트웨이 (Azure)\r\nPublicKey = %s\r\nEndpoint = %s:%d\r\n"
-             "AllowedIPs = 0.0.0.0/1, 128.0.0.0/1\r\nPersistentKeepalive = 25\r\n",
+             "[Interface]" NL "PrivateKey = %s" NL "Address = %s/%s" NL "DNS = %s" NL "MTU = %d" NL NL
+             "[Peer]" NL "# ASSM 게이트웨이" NL "PublicKey = %s" NL "Endpoint = %s:%d" NL
+             "AllowedIPs = 0.0.0.0/1, 128.0.0.0/1" NL "PersistentKeepalive = 25" NL,
              cli.priv, O.clientip, prefix, O.dns, O.mtu, srv.pub, pub, O.wgport);
     if (!write_file(cconf, text)) { say(C_RED, "클라이언트 설정 저장 실패\n"); return 1; }
 
+    if (!settings_save("vps", pub)) warn("설정(settings.conf)을 저장하지 못했습니다.");
+
     pf("\n");
     say(C_GREEN, "완료.\n");
+    pf("  열린 포트          : UDP %s%s%s\n", *udps ? udps : "(없음)", O.ntcp ? " / TCP " : "", O.ntcp ? tcps : "");
     pf("  게임 PC 설정 파일 : %s\n", cconf);
-    pf("    → 개인키가 들어 있으니 안전한 방법(RDP 클립보드/드라이브 등)으로 게임 PC에 옮기세요.\n\n");
-    say(C_YELLOW, "남은 작업 (Azure 포털 → VM → 네트워킹 → 인바운드 포트 규칙):\n");
+    pf("    → 개인키가 들어 있으니 안전한 방법(RDP 클립보드/드라이브, scp 등)으로 게임 PC에 옮기세요.\n\n");
+    say(C_YELLOW, "남은 작업 (클라우드 방화벽: Azure NSG / AWS 보안 그룹 / 호스팅 패널의 인바운드 규칙):\n");
     pf("  UDP %d, %s 허용\n", O.wgport, udps);
     if (O.ntcp) pf("  TCP %s 허용\n", tcps);
     return 0;
 }
 
-/* ------------------------------------------------------------------ 명령: vps-status / vps-uninstall */
+/* ------------------------------------------------------------------ 상태 / 제거 */
 int cmd_vps_status(void)
 {
-    DWORD st = 0;
     char cmd[MAX_PATH + 64], out[2048];
-    BOOL have = svc_state(TUN_VPS, &st);
-    pf("터널 서비스 " TUN_VPS " : %s\n", have ? state_name(st) : "없음");
-    if (have && wg_installed()) {
+    const char *st = tunnel_status(TUN_VPS);
+    pf("터널 " TUN_VPS " : %s\n", st ? st : "없음");
+    if (st && wg_installed()) {
         snprintf(cmd, sizeof cmd, "\"%s\" show " TUN_VPS, g_wg);
         if (run(cmd, NULL, out, sizeof out, NULL)) { trim(out); pf("%s\n", out); }
     }
-    if (ps("if(Get-NetNat -Name '" NAT_NAME "' -ErrorAction SilentlyContinue){'있음'}else{'없음'}", out, sizeof out))
-        pf("NAT " NAT_NAME "  : %s\n", out);
-    pf("방화벽 규칙 : %d개\n", fw_count());
+    gateway_status();
+    pf("포트 전달:\n");
+    gateway_list_ports();
+    pf("방화벽 규칙(%s) : %d개\n", firewall_label(), fw_count());
     return 0;
 }
 
 int cmd_vps_uninstall(void)
 {
-    char out[256];
-    DWORD st = 0;
-    BOOL svc = svc_state(TUN_VPS, &st), nat = FALSE;
+    const char *st = tunnel_status(TUN_VPS);
+    BOOL svc = st != NULL, nat = gateway_present();
     int fw = fw_count();
 
-    if (svc_state(TUN_GAMEPC, NULL)) {
+    if (tunnel_exists(TUN_GAMEPC)) {
         warn("이 PC에는 게임 PC용 터널(" TUN_GAMEPC ")이 있습니다. 여기는 게임 PC 같습니다. '게임 PC 제거'를 쓰세요.");
         if (!svc) return 0;
     }
-    if (ps("if(Get-Command Get-NetNat -ErrorAction SilentlyContinue){if(Get-NetNat -Name '" NAT_NAME "' -ErrorAction SilentlyContinue){'1'}}", out, sizeof out))
-        nat = out[0] == '1';
     if (!svc && !nat && !fw && !file_exists(g_workdir)) {
         say(C_YELLOW, "제거할 ASSM 터널 설정이 없습니다. (이미 제거됐거나 VPS가 아닙니다)\n");
         return 0;
     }
-    pf("발견한 설정:\n  터널 서비스 " TUN_VPS " : %s\n  NAT " NAT_NAME "            : %s\n  방화벽 규칙            : %d개\n  설정 폴더              : %s\n\n",
-       svc ? state_name(st) : "없음", nat ? "있음" : "없음", fw, file_exists(g_workdir) ? g_workdir : "없음");
+    pf("발견한 설정:\n  터널 " TUN_VPS "   : %s\n  NAT           : %s\n  방화벽 규칙   : %d개\n  설정 폴더     : %s\n\n",
+       svc ? st : "없음", nat ? "있음" : "없음", fw, file_exists(g_workdir) ? g_workdir : "없음");
     if (!O.force) {
         say(C_YELLOW, "게임 PC에서 먼저 '터널 끄기/제거'를 실행하셨나요? (VPS를 먼저 지우면 게임 PC 인터넷이 끊깁니다)\n");
         if (!confirm("계속하려면 y 입력")) { pf("취소했습니다.\n"); return 0; }
     }
 
-    step("터널 서비스 제거");
-    if (svc) {
-        if (!wg_installed()) { char c[128]; snprintf(c, sizeof c, "sc.exe delete \"WireGuardTunnel$%s\"", TUN_VPS); run(c, NULL, NULL, 0, NULL); }
-        else tunnel_remove(TUN_VPS);
-        pf("  %s\n", svc_state(TUN_VPS, NULL) ? "실패: 서비스가 남아 있습니다" : "완료");
-    } else pf("  없음\n");
+    step("터널 제거");
+    if (svc) pf("  %s\n", tunnel_remove(TUN_VPS) ? "완료" : "실패: 터널이 남아 있습니다");
+    else pf("  없음\n");
 
     step("NAT 규칙 제거");
-    if (nat) {
-        ps_step("Get-NetNatStaticMapping -NatName '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNatStaticMapping -Confirm:$false;"
-                "Remove-NetNat -Name '" NAT_NAME "' -Confirm:$false", "NAT 제거");
-        pf("  완료\n");
-    } else pf("  없음\n");
+    if (nat) { gateway_remove(); pf("  완료\n"); } else pf("  없음\n");
 
     step("방화벽 규칙 제거");
     if (fw) { firewall_remove(); pf("  완료\n"); } else pf("  없음\n");
 
     if (O.disable_routing) {
         step("IP 포워딩 끄기");
-        set_ip_forwarding(0);
-        ps_step("Get-NetIPInterface -AddressFamily IPv4 | Where-Object Forwarding -eq 'Enabled' | "
-                "ForEach-Object { Set-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -Forwarding Disabled }", "포워딩 해제");
-        pf("  완료 (재부팅 후 완전히 적용)\n");
+        gateway_disable_routing();
+        pf("  완료 (Windows 는 재부팅 후 완전히 적용)\n");
     }
     if (O.purge) {
         step("키와 설정 파일 삭제");
@@ -202,7 +171,18 @@ int cmd_vps_uninstall(void)
     pf("\n");
     say(C_GREEN, "VPS 쪽 제거 완료.\n");
     if (!O.purge) pf("  키와 설정은 %s 에 남아 있습니다. 다시 설치하면 같은 키를 재사용합니다.\n", g_workdir);
-    pf("  Azure/호스팅 쪽 인바운드 규칙(UDP %d, 게임 포트)은 직접 지우세요.\n", O.wgport);
-    pf("  WireGuard 프로그램 자체는 지우지 않았습니다(필요하면 앱 및 기능에서 제거).\n");
+    pf("  클라우드/호스팅 쪽 인바운드 규칙(UDP %d, 게임 포트)은 직접 지우세요.\n", O.wgport);
+    pf("  WireGuard 프로그램 자체는 지우지 않았습니다.\n");
     return 0;
+}
+
+/* ------------------------------------------------------------------ winnat-enable */
+int cmd_winnat_enable(void)
+{
+    step("WinNAT 기능 켜기 (Windows)");
+    pf("  New-NetNat 이 '잘못된 클래스입니다' 로 실패하는 Windows 에서 필요합니다.\n"
+       "  Hyper-V(Home 은 HypervisorPlatform)를 켜고, 재부팅이 필요합니다.\n"
+       "  VirtualBox/VMware 같은 다른 가상화 프로그램의 동작 방식이 바뀔 수 있습니다.\n");
+    if (!O.force && !confirm("계속하려면 y 입력")) { pf("취소했습니다.\n"); return 0; }
+    return gateway_enable_nat_feature();
 }

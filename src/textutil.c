@@ -3,6 +3,14 @@
  */
 #include "assm.h"
 
+void trim(char *s)
+{
+    size_t n = strlen(s), a = 0;
+    while (n && (s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = 0;
+    while (s[a] == ' ' || s[a] == '\t') a++;
+    if (a) memmove(s, s + a, strlen(s + a) + 1);
+}
+
 BOOL valid_ip(const char *s)
 {
     struct in_addr a;
@@ -21,22 +29,55 @@ BOOL valid_subnet(const char *s)
     return valid_ip(ip) && n >= 8 && n <= 30;
 }
 
+static int cmp_int(const void *x, const void *y)
+{
+    return *(const int *)x - *(const int *)y;
+}
+
+/* "7777,7778,27015" 또는 범위 "7777-7790,27015" 를 개별 포트 배열로 (중복 제거, 오름차순).
+ * 빈 문자열은 실패. 포트 0 개를 뜻하려면 호출하는 쪽에서 "-" 를 따로 처리한다 */
 BOOL parse_ports(const char *s, int *arr, int *n)
 {
-    char b[256], *tok;
+    char b[PORTS_STR_MAX], *tok, *save = NULL;
     int c = 0;
+    if (strlen(s) >= sizeof b) return FALSE;
     snprintf(b, sizeof b, "%s", s);
-    for (tok = strtok(b, ", "); tok; tok = strtok(NULL, ", ")) {
+    for (tok = strtok_r(b, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
         char *end;
-        long v = strtol(tok, &end, 10);
-        if (*end || v < 1 || v > 65535 || c >= MAX_PORTS) return FALSE;
-        arr[c++] = (int)v;
+        long lo = strtol(tok, &end, 10), hi = lo;
+        if (*end == '-') hi = strtol(end + 1, &end, 10);
+        if (*end || lo < 1 || hi > 65535 || lo > hi) return FALSE;
+        for (long p = lo; p <= hi; p++) {
+            int dup = 0;
+            for (int i = 0; i < c; i++) if (arr[i] == (int)p) { dup = 1; break; }
+            if (dup) continue;
+            if (c >= MAX_PORTS) return FALSE;
+            arr[c++] = (int)p;
+        }
     }
+    if (!c) return FALSE;
+    qsort(arr, (size_t)c, sizeof *arr, cmp_int);
     *n = c;
     return TRUE;
 }
 
+/* 보기 좋은 형태: 연속 3개 이상은 범위로 묶는다 ("7777-7790,27015") */
 void ports_str(const int *a, int n, char *out, size_t sz)
+{
+    out[0] = 0;
+    for (int i = 0; i < n;) {
+        int j = i;
+        char t[24];
+        while (j + 1 < n && a[j + 1] == a[j] + 1) j++;
+        if (j - i >= 2) snprintf(t, sizeof t, "%s%d-%d", *out ? "," : "", a[i], a[j]);
+        else { j = i; snprintf(t, sizeof t, "%s%d", *out ? "," : "", a[i]); }
+        strncat(out, t, sz - strlen(out) - 1);
+        i = j + 1;
+    }
+}
+
+/* 모든 포트를 하나씩 나열 ("7777,7778,...") - PowerShell foreach 등 범위를 모르는 곳에 쓴다 */
+void ports_plain(const int *a, int n, char *out, size_t sz)
 {
     out[0] = 0;
     for (int i = 0; i < n; i++) {
