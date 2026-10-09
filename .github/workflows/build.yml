@@ -98,3 +98,61 @@ jobs:
           try { Get-NetNat | Out-Null; Write-Host "Get-NetNat: OK" } catch { Write-Host "Get-NetNat FAILED: $($_.FullyQualifiedErrorId) / $($_.Exception.Message)" }
           Write-Host "--- 32-bit PowerShell (SysWOW64)"
           & "$env:windir\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "try { Get-NetNat | Out-Null; 'Get-NetNat: OK' } catch { 'Get-NetNat FAILED: ' + `$_.FullyQualifiedErrorId + ' / ' + `$_.Exception.Message }"
+
+  # 실제 Windows 에서 처음 상태(WireGuard 미설치)부터 전체 흐름을 돌린다:
+  # WireGuard 자동 설치(MSI) → 서버 터널 서비스 → 포워딩/WinNAT/방화벽 → 상태 → 제거
+  windows-e2e:
+    name: Windows end-to-end (${{ matrix.toolchain }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - toolchain: msvc
+            configure: cmake -S . -B build -A x64
+            exe: build\Release\assm-tunnel.exe
+          - toolchain: mingw
+            configure: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc
+            exe: build\assm-tunnel.exe
+    env:
+      EXE: ${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          ${{ matrix.configure }}
+          cmake --build build --config Release
+      - name: WireGuard is not installed yet
+        run: if (Test-Path "$env:ProgramFiles\WireGuard\wg.exe") { Write-Host "already installed" } else { Write-Host "not installed (fresh)" }
+      - name: vps-setup (auto-installs WireGuard, then uses it)
+        run: '& $env:EXE vps-setup -public-ip 203.0.113.5 -udp 7777,27015'
+      - name: vps-status
+        run: '& $env:EXE vps-status'
+      - name: wg show (tunnel is up and readable)
+        run: '& "$env:ProgramFiles\WireGuard\wg.exe" show assm-gw'
+      - name: WinNAT and static mappings exist
+        run: |
+          Get-NetNat -Name ASSM-Tunnel | Format-List Name,InternalIPInterfaceAddressPrefix
+          Get-NetNatStaticMapping -NatName ASSM-Tunnel | Format-Table Protocol,ExternalPort,InternalIPAddress,InternalPort
+      - name: vps-setup again (idempotent, reuses keys)
+        run: '& $env:EXE vps-setup -public-ip 203.0.113.5 -udp 7777,27015'
+      - name: Keep client config for game-PC test
+        run: Copy-Item "$env:ProgramData\ASSM-Tunnel\client-gamepc.conf" "$env:RUNNER_TEMP\client-gamepc.conf"
+      - name: vps-uninstall
+        run: '& $env:EXE vps-uninstall -force -purge -disable-routing'
+      - name: Everything removed
+        run: |
+          if (Get-Service 'WireGuardTunnel$assm-gw' -ErrorAction SilentlyContinue) { throw "tunnel service still exists" }
+          if (Get-NetNat -Name ASSM-Tunnel -ErrorAction SilentlyContinue) { throw "NAT still exists" }
+          if (Test-Path "$env:ProgramData\ASSM-Tunnel") { throw "work dir still exists" }
+          Write-Host "clean"
+      - name: gamepc-install / status / uninstall (tunnel not started on the runner)
+        run: |
+          & $env:EXE gamepc-install -config "$env:RUNNER_TEMP\client-gamepc.conf"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:EXE gamepc-status
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:EXE gamepc-uninstall -force
+      - name: WireGuard log (always)
+        if: always()
+        run: if (Test-Path "$env:ProgramFiles\WireGuard\wireguard.exe") { & "$env:ProgramFiles\WireGuard\wireguard.exe" /dumplog | Select-Object -Last 60 }

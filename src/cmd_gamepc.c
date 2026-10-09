@@ -66,11 +66,17 @@ int cmd_gamepc_up(void)
     step("터널 켜기");
     if (tunnel_exists(TUN_GAMEPC)) { tunnel_remove(TUN_GAMEPC); Sleep(1000); }
     if (!tunnel_install(TUN_GAMEPC, conf)) { say(C_RED, "터널 설치 실패\n"); return 1; }
+    if (!tunnel_wait_ready(TUN_GAMEPC, 30000)) {
+        say(C_RED, "터널 인터페이스(" TUN_GAMEPC ")가 30초 안에 올라오지 않았습니다.\n");
+        tunnel_diagnose(TUN_GAMEPC);
+        return 1;
+    }
 
     step("핸드셰이크 대기");
     for (i = 0; i < 30 && age < 0; i++) { Sleep(1000); age = handshake_age(TUN_GAMEPC); }
     if (age < 0) {
         warn("30초 동안 핸드셰이크가 없습니다. 클라우드 방화벽(Azure NSG 등)의 UDP 51820, VPS 설정 여부를 확인하세요.");
+        tunnel_diagnose(TUN_GAMEPC);
         warn("인터넷이 끊긴 상태일 수 있으니 필요하면 터널 끄기(gamepc-down)로 복구하세요.");
         return 1;
     }

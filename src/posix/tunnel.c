@@ -52,10 +52,7 @@ BOOL tunnel_install(const char *name, const char *conf)
 
     trim(out);
     say(C_RED, "터널을 켜지 못했습니다: %.600s\n", out);
-    if (use_systemd()) {
-        snprintf(cmd, sizeof cmd, "journalctl -u wg-quick@%s -n 15 --no-pager 2>&1", name);
-        if (run(cmd, NULL, out, sizeof out, NULL)) { trim(out); pf("%s\n", out); }
-    }
+    tunnel_diagnose(name);
     pf("  WireGuard 커널 모듈(modprobe wireguard)과 설정 파일(%s)을 확인하세요.\n", dst);
     return FALSE;
 }
@@ -88,4 +85,13 @@ BOOL tunnel_wait_ready(const char *name, int timeout_ms)
         Sleep(250);
     }
     return FALSE;
+}
+
+void tunnel_diagnose(const char *name)
+{
+    char cmd[256], out[4096];
+    pf("  진단: 인터페이스 %s = %s\n", name, iface_up(name) ? "있음" : "없음");
+    if (use_systemd()) snprintf(cmd, sizeof cmd, "journalctl -u wg-quick@%s -n 25 --no-pager 2>&1", name);
+    else snprintf(cmd, sizeof cmd, "wg show %s 2>&1", name);
+    if (run(cmd, NULL, out, sizeof out, NULL)) { trim(out); if (*out) pf("%s\n", out); }
 }

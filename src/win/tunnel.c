@@ -38,22 +38,39 @@ const char *tunnel_status(const char *name)
 
 BOOL tunnel_remove(const char *name)
 {
-    char cmd[MAX_PATH + 64];
+    char cmd[MAX_PATH + 64], out[2048];
+    DWORD code = 1, st = 0;
     int i;
     if (!svc_query(name, NULL)) return TRUE;
     if (wg_installed()) snprintf(cmd, sizeof cmd, "\"%s\" /uninstalltunnelservice %s", g_wgexe, name);
     else snprintf(cmd, sizeof cmd, "sc.exe delete \"WireGuardTunnel$%s\"", name);   /* WireGuard 가 이미 지워진 경우 */
-    run_ok(cmd);
+    if (!run(cmd, NULL, out, sizeof out, &code) || code != 0) {
+        trim(out);
+        say(C_RED, "터널 서비스 제거 명령 실패 (종료 코드 %lu): %s\n", (unsigned long)code, *out ? out : "(출력 없음)");
+    }
     for (i = 0; i < 40 && svc_query(name, NULL); i++) Sleep(500);
-    return !svc_query(name, NULL);
+    if (!svc_query(name, NULL)) return TRUE;
+    /* 다른 프로그램(services.msc, WireGuard UI 등)이 서비스 핸들을 열고 있으면 "삭제 예약" 상태로 남는다.
+     * 멈춰 있으면 제거된 것으로 본다 (다음 /installtunnelservice 가 삭제 완료를 기다린다). */
+    if (svc_query(name, &st) && st == SERVICE_STOPPED) {
+        warn("터널 서비스가 '삭제 예약' 상태입니다. 서비스 관리자/WireGuard 창을 닫으면 정리됩니다.");
+        return TRUE;
+    }
+    return FALSE;
 }
 
 BOOL tunnel_install(const char *name, const char *conf)
 {
-    char cmd[2 * MAX_PATH + 64];
+    char cmd[2 * MAX_PATH + 64], out[4096];
+    DWORD code = 1;
     (void)name;   /* 서비스 이름은 설정 파일 이름(<name>.conf)에서 정해진다 */
     snprintf(cmd, sizeof cmd, "\"%s\" /installtunnelservice \"%s\"", g_wgexe, conf);
-    return run_ok(cmd);
+    /* wireguard.exe 는 표준 오류가 있으면 오류 메시지를 거기에 쓴다(없으면 메시지 상자). 그대로 보여준다 */
+    if (run(cmd, NULL, out, sizeof out, &code) && code == 0) return TRUE;
+    trim(out);
+    say(C_RED, "wireguard.exe /installtunnelservice 실패 (종료 코드 %lu)\n  %s\n", (unsigned long)code, *out ? out : "(출력 없음)");
+    tunnel_diagnose(name);
+    return FALSE;
 }
 
 static BOOL adapter_exists(const char *name)
@@ -87,4 +104,23 @@ BOOL tunnel_wait_ready(const char *name, int timeout_ms)
         Sleep(500);
     }
     return FALSE;
+}
+
+/* 터널이 안 뜰 때: 서비스 상태와 WireGuard 로그(wireguard.exe /dumplog)의 마지막 부분을 보여준다 */
+void tunnel_diagnose(const char *name)
+{
+    static char log[65536];
+    char cmd[MAX_PATH + 32];
+    const char *st = tunnel_status(name);
+    const char *p;
+    int lines = 0;
+
+    pf("  진단: 서비스 WireGuardTunnel$%s = %s\n", name, st ? st : "없음");
+    if (!wg_installed()) return;
+    snprintf(cmd, sizeof cmd, "\"%s\" /dumplog", g_wgexe);
+    if (!run(cmd, NULL, log, sizeof log, NULL) || !*log) { pf("  (WireGuard 로그를 읽지 못했습니다)\n"); return; }
+    /* 마지막 25줄만 */
+    for (p = log + strlen(log); p > log; p--)
+        if (*p == '\n' && ++lines > 25) { p++; break; }
+    pf("  WireGuard 로그 (wireguard.exe /dumplog, 마지막 부분):\n%s\n", p);
 }

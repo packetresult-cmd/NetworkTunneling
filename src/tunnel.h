@@ -9,5 +9,6 @@ BOOL tunnel_install(const char *name, const char *conf_path);  /* 설치 + 시�
 BOOL tunnel_remove(const char *name);              /* 중지 + 제거 */
 BOOL tunnel_wait_ready(const char *name, int timeout_ms);      /* 네트워크 인터페이스가 올라올 때까지 */
 long handshake_age(const char *name);              /* 마지막 핸드셰이크 이후 초, 없으면 -1 (공통 구현) */
+void tunnel_diagnose(const char *name);            /* 실패 원인 출력 (서비스 상태, 로그 마지막 부분) */
 
 #endif

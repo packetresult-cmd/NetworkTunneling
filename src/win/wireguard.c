@@ -83,7 +83,7 @@ static BOOL latest_wg_version(char *ver, size_t sz)
 
 BOOL install_wireguard(void)
 {
-    char ver[32], url[256], tmpdir[MAX_PATH], msi[MAX_PATH], signer[256], cmd[2 * MAX_PATH + 64];
+    char ver[32], url[256], tmpdir[MAX_PATH], msi[MAX_PATH], msilog[MAX_PATH], signer[256], cmd[3 * MAX_PATH + 96];
     Sink s;
     DWORD code = 1;
     BOOL ok;
@@ -119,10 +119,19 @@ BOOL install_wireguard(void)
     pf("  서명자: %s\n", signer);
 
     pf("  설치 중...\n");
-    snprintf(cmd, sizeof cmd, "msiexec.exe /i \"%s\" /qn /norestart", msi);
+    /* DO_NOT_LAUNCH=1: 설치 직후 WireGuard UI/관리자 서비스를 SYSTEM 으로 자동 실행하지 않게 한다
+     * (공식 문서 docs/enterprise.md 의 무인 설치 속성). 로그는 실패 원인 확인용 */
+    snprintf(msilog, sizeof msilog, "%sassm-wireguard-install.log", tmpdir);
+    snprintf(cmd, sizeof cmd, "msiexec.exe /i \"%s\" DO_NOT_LAUNCH=1 /qn /norestart /l*v \"%s\"", msi, msilog);
     ok = run(cmd, NULL, NULL, 0, &code) && (code == 0 || code == 3010);
     DeleteFileA(msi);
-    if (!ok || !wg_installed()) { say(C_RED, "WireGuard 설치 실패 (msiexec 코드 %lu)\n", (unsigned long)code); return FALSE; }
+    if (!ok || !wg_installed()) {
+        say(C_RED, "WireGuard 설치 실패 (msiexec 코드 %lu). 설치 로그: %s\n", (unsigned long)code, msilog);
+        if (code == 1618) pf("  다른 설치 프로그램이 실행 중입니다. 끝난 뒤 다시 시도하세요.\n");
+        if (code == 1603) pf("  설치 중 치명적 오류. 로그에서 'Return value 3' 근처를 확인하세요.\n");
+        return FALSE;
+    }
+    if (code == 3010) warn("WireGuard 설치를 마치려면 재부팅이 필요할 수 있습니다.");
     say(C_GREEN, "WireGuard %s 설치 완료\n", ver);
     return TRUE;
 }
