@@ -1,0 +1,85 @@
+name: release
+
+# Pushing a tag like v1.0.0 builds the Windows x64 and Linux x86_64 binaries
+# from that commit and publishes them as a GitHub Release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64 (MSVC, CLI + GUI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64 -DASSM_BUILD_GUI=ON
+          cmake --build build --config Release
+      - name: Package
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build\Release\assm-tunnel.exe, build\Release\assm-tunnel-gui.exe dist\
+          Compress-Archive -Path dist\* -DestinationPath assm-tunnel-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/assm-tunnel.exe
+            dist/assm-tunnel-gui.exe
+            assm-tunnel-windows-x64.zip
+
+  linux:
+    name: Linux x86_64 (CLI + GUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DASSM_BUILD_GUI=ON
+          cmake --build build
+      - name: Package
+        run: |
+          mkdir -p dist && cp build/assm-tunnel build/assm-tunnel-gui dist/
+          tar -C dist -czf assm-tunnel-linux-x86_64.tar.gz assm-tunnel assm-tunnel-gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: assm-tunnel-linux-x86_64.tar.gz
+
+  publish:
+    name: Publish GitHub Release
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        working-directory: out
+        run: sha256sum assm-tunnel.exe assm-tunnel-gui.exe assm-tunnel-windows-x64.zip assm-tunnel-linux-x86_64.tar.gz > SHA256SUMS.txt
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## 다운로드
+          - **Windows**: `assm-tunnel.exe` 와 `assm-tunnel-gui.exe` 를 **둘 다** 받아 같은 폴더에 두고 `assm-tunnel-gui.exe` 실행 (또는 `assm-tunnel-windows-x64.zip`)
+          - **Linux**: `assm-tunnel-linux-x86_64.tar.gz` → `tar xzf` 후 `./assm-tunnel-gui` (화면 없는 서버는 `sudo ./assm-tunnel`)
+
+          사용법은 저장소의 README.md 를 보세요.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "ASSM Tunnel Manager $TAG" --notes-file notes.md \
+            out/assm-tunnel.exe out/assm-tunnel-gui.exe out/assm-tunnel-windows-x64.zip out/assm-tunnel-linux-x86_64.tar.gz out/SHA256SUMS.txt
