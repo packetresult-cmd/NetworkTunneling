@@ -9,7 +9,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3_ttf/SDL_ttf.h>
-#include "platform.h"
+#include "../src/platform.h"
 #if ASSM_OS_LINUX
 #include <unistd.h>
 #endif

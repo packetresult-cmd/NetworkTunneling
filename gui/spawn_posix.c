@@ -1,7 +1,7 @@
 /* spawn_posix.c
  * Linux: fork + execvp + 파이프. 셸을 거치지 않으므로 인자 인용 문제가 없다.
  */
-#include "platform.h"
+#include "../src/platform.h"
 #if ASSM_OS_LINUX   /* 이 파일 전체가 Linux 전용 */
 #define _GNU_SOURCE
 #include <errno.h>

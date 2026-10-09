@@ -4,7 +4,7 @@
  *   Linux  : Noto Sans CJK / 나눔고딕 / 은 글꼴 (배포판 패키지 fonts-noto-cjk, fonts-nanum 등)
  */
 #include <SDL3/SDL.h>
-#include "platform.h"
+#include "../src/platform.h"
 #include "fonts.h"
 
 static bool exists(const char *p)
