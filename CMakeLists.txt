@@ -49,3 +49,66 @@ else()
 endif()
 
 install(TARGETS assm-tunnel RUNTIME DESTINATION bin)
+
+# ---------------------------------------------------------------- GUI (선택)
+# cmake -DASSM_BUILD_GUI=ON ...  → assm-tunnel-gui (SDL3 + SDL3_ttf)
+# 외부 라이브러리는 공식 libsdl-org 저장소의 고정 릴리스 태그만 받는다 (FreeType 도 SDL_ttf 가 libsdl-org 미러로 포함).
+# 이미 설치된 SDL3 / SDL3_ttf 를 쓰려면 -DASSM_USE_SYSTEM_SDL=ON
+option(ASSM_BUILD_GUI "Build the SDL3 GUI (assm-tunnel-gui)" OFF)
+option(ASSM_USE_SYSTEM_SDL "Use installed SDL3/SDL3_ttf instead of fetching them" OFF)
+
+if(ASSM_BUILD_GUI)
+  if(ASSM_USE_SYSTEM_SDL)
+    find_package(SDL3 REQUIRED CONFIG)
+    find_package(SDL3_ttf REQUIRED CONFIG)
+  else()
+    include(FetchContent)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+    set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL3
+      GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+      GIT_TAG        release-3.4.18
+      GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(SDL3)
+
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(SDLTTF_VENDORED ON CACHE BOOL "" FORCE)
+    set(SDLTTF_HARFBUZZ OFF CACHE BOOL "" FORCE)   # 한글(완성형)은 HarfBuzz 없이도 정상 표시
+    set(SDLTTF_PLUTOSVG OFF CACHE BOOL "" FORCE)
+    set(SDLTTF_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(SDLTTF_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL3_ttf
+      GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
+      GIT_TAG        release-3.2.2
+      GIT_SHALLOW    TRUE
+      GIT_SUBMODULES external/freetype)
+    FetchContent_MakeAvailable(SDL3_ttf)
+  endif()
+
+  file(GLOB GUI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gui/*.c)
+  if(WIN32)
+    # GUI 도 관리자 권한(requireAdministrator) 매니페스트를 포함한다 → 실행한 CLI 가 권한을 물려받는다
+    add_executable(assm-tunnel-gui WIN32 ${GUI_SOURCES} assm_tunnel.rc)
+  else()
+    add_executable(assm-tunnel-gui ${GUI_SOURCES})
+  endif()
+  target_link_libraries(assm-tunnel-gui PRIVATE SDL3_ttf::SDL3_ttf SDL3::SDL3)
+  if(MSVC)
+    target_compile_options(assm-tunnel-gui PRIVATE /W4 /utf-8)
+    target_compile_definitions(assm-tunnel-gui PRIVATE _CRT_SECURE_NO_WARNINGS)
+    set_property(TARGET assm-tunnel-gui PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    target_link_options(assm-tunnel-gui PRIVATE /MANIFEST:NO)
+  else()
+    target_compile_options(assm-tunnel-gui PRIVATE -Wall -Wextra)
+    if(WIN32)
+      target_link_options(assm-tunnel-gui PRIVATE -static)
+    endif()
+  endif()
+  # GUI 는 같은 폴더의 CLI 를 실행하므로 함께 빌드되게 한다
+  add_dependencies(assm-tunnel-gui assm-tunnel)
+  install(TARGETS assm-tunnel-gui RUNTIME DESTINATION bin)
+endif()

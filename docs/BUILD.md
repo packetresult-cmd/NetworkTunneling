@@ -101,6 +101,31 @@ MSVC 용으로 `/MT`(정적 CRT), `/MANIFEST:NO`(관리자 매니페스트 중�
 
 ---
 
+## GUI (SDL3) 빌드
+GUI 는 선택 사항입니다. `-DASSM_BUILD_GUI=ON` 을 주면 CMake 가 공식 저장소에서 **SDL3 3.4.18** 과 **SDL3_ttf 3.2.2**(FreeType 포함)를 고정 태그로 받아 정적으로 함께 빌드합니다. 처음 빌드는 몇 분 걸립니다.
+결과물: `assm-tunnel-gui`(.exe) — **CLI(`assm-tunnel`)와 같은 폴더에 있어야** 합니다(함께 빌드됨).
+
+```bash
+# Linux (Debian/Ubuntu): SDL3 의 X11/Wayland 개발 헤더 + 한글 글꼴
+sudo apt install -y cmake ninja-build gcc fonts-nanum \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+  libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev
+cmake -S . -B build -G Ninja -DASSM_BUILD_GUI=ON
+cmake --build build                 # -> build/assm-tunnel, build/assm-tunnel-gui
+```
+```bat
+:: Windows (Visual Studio 의 x64 Native Tools 명령 프롬프트)
+cmake -S . -B build -A x64 -DASSM_BUILD_GUI=ON
+cmake --build build --config Release   :: -> build\Release\assm-tunnel.exe, assm-tunnel-gui.exe
+```
+```bash
+# Windows (MSYS2 MINGW64)
+cmake -S . -B build -G Ninja -DASSM_BUILD_GUI=ON && cmake --build build
+```
+- 이미 설치된 SDL3 / SDL3_ttf 를 쓰려면 `-DASSM_USE_SYSTEM_SDL=ON`.
+- 한글 글꼴: Windows 는 맑은 고딕을 자동 사용. Linux 는 Noto Sans CJK / 나눔고딕을 찾고, 없으면 `ASSM_GUI_FONT=/경로/글꼴.ttf` 로 지정.
+- 화면 없이 확인: `SDL_VIDEO_DRIVER=offscreen assm-tunnel-gui --demo --screenshot shot.png`
+
 ## 빌드 옵션
 
 | 옵션 | 설명 |

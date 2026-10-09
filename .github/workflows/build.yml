@@ -170,3 +170,64 @@ jobs:
       - name: WireGuard log (always)
         if: always()
         run: if (Test-Path "$env:ProgramFiles\WireGuard\wireguard.exe") { & "$env:ProgramFiles\WireGuard\wireguard.exe" /dumplog | Select-Object -Last 60 }
+
+  # SDL3 GUI: Linux 에서는 오프스크린으로 GUI → CLI 실행까지 검증하고 화면 캡처를 남긴다
+  gui-linux:
+    name: GUI (Linux, SDL3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps + Korean font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc wireguard-tools fonts-nanum \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev
+      - name: Build CLI + GUI (SDL3/SDL3_ttf fetched from libsdl-org)
+        run: |
+          cmake -S . -B build -G Ninja -DASSM_BUILD_GUI=ON
+          cmake --build build
+      - name: GUI test (offscreen, stubbed network tools)
+        run: sudo tests/gui/run.sh build/assm-tunnel-gui screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-linux-screenshots
+          path: screenshots/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assm-tunnel-gui-linux-x86_64
+          path: |
+            build/assm-tunnel
+            build/assm-tunnel-gui
+
+  gui-windows:
+    name: GUI (Windows MSVC, SDL3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build CLI + GUI
+        run: |
+          cmake -S . -B build -A x64 -DASSM_BUILD_GUI=ON
+          cmake --build build --config Release
+      - name: GUI runs the CLI and renders (offscreen)
+        shell: powershell
+        run: |
+          $env:SDL_VIDEO_DRIVER = "offscreen"; $env:SDL_RENDER_DRIVER = "software"
+          New-Item -ItemType Directory -Force screenshots | Out-Null
+          $gui = "build\Release\assm-tunnel-gui.exe"
+          Start-Process -Wait -NoNewWindow -FilePath $gui -ArgumentList '--exec','"vps-check"','--screenshot','screenshots\gui-vps-check.png'
+          Start-Process -Wait -NoNewWindow -FilePath $gui -ArgumentList '--demo','--tab','1','--screenshot','screenshots\gui-gamepc.png'
+          Get-ChildItem screenshots
+          if (-not (Test-Path screenshots\gui-vps-check.png) -or -not (Test-Path screenshots\gui-gamepc.png)) { throw "screenshot missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-windows-screenshots
+          path: screenshots/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assm-tunnel-windows-x64
+          path: |
+            build/Release/assm-tunnel.exe
+            build/Release/assm-tunnel-gui.exe
