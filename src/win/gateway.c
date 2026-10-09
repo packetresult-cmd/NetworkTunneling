@@ -24,6 +24,8 @@ static const char PREFLIGHT_PS[] =
     "T 'NetFirewall' {Get-NetFirewallRule -DisplayName 'assm-preflight-none'};"
     "T 'NetRoute' {Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0'};"
     "T 'NetIPInterface' {Get-NetIPInterface -AddressFamily IPv4};"
+    "try{$w=Get-CimInstance Win32_SystemDriver -Filter \"Name='winnat'\" -ErrorAction Stop;"
+    "if($w){\"WinNat=$($w.State)/$($w.StartMode)\"}else{'WinNat=missing'}}catch{'WinNat=unknown'};"
     "$o=@(Get-NetNat -ErrorAction SilentlyContinue | Where-Object Name -ne '" NAT_NAME "');"
     "if($o.Count){\"OtherNat=\"+($o.Name -join ',')}";
 
@@ -40,11 +42,14 @@ static void print_diag(const char *out)
         memcpy(line, p, n);
         line[n] = 0;
         if (!strncmp(line, "Diag=", 5)) pf("    %s\n", line + 5);
+        else if (!strncmp(line, "WinNat=", 7)) pf("    WinNAT 드라이버(winnat): %s\n", line + 7);
         else if (!strncmp(line, "Msg_", 4)) pf("    %s\n", line);
         p += n;
         while (*p == '\r' || *p == '\n') p++;
     }
 }
+
+static BOOL g_netnat_query_broken;   /* Get-NetNat(조회)만 실패하는 PC: New-NetNat 단계에서 판정 */
 
 static void print_wmi_help(const char *which, const char *out)
 {
@@ -57,7 +62,7 @@ static void print_wmi_help(const char *which, const char *out)
         "       · Hyper-V 설치 후 재부팅 (Server: Install-WindowsFeature Hyper-V -IncludeManagementTools)\n"
         "       · WMI 복구(마지막 수단, WMI 데이터 초기화): net stop winmgmt /y && winmgmt /salvagerepository && winmgmt /resetrepository → 재부팅\n"
         "       · 또는 Linux VPS 에서 같은 프로그램으로 vps-setup (iptables 기반)\n"
-        "  아직 아무것도 설치/변경하지 않았습니다.\n", which);
+        "", which);
     print_diag(out);
 }
 
@@ -75,11 +80,31 @@ BOOL gateway_preflight(BOOL install_missing)
         say(C_RED, "네트워크 cmdlet 점검 결과를 받지 못했습니다. PowerShell 5.1 이상과 NetNat/NetSecurity 모듈이 필요합니다.\n");
         return FALSE;
     }
-    if (strstr(out, "NetNat=INVALID_CLASS")) { print_wmi_help("MSFT_NetNat / WinNAT", out); return FALSE; }
+    g_netnat_query_broken = FALSE;
+    if (strstr(out, "NetNat=INVALID_CLASS")) {
+        /* 원본 스크립트도 Get-NetNat 오류는 무시하고(-ErrorAction SilentlyContinue) New-NetNat 으로 진행한다.
+         * 조회(Get)만 실패하고 생성(New)은 되는 PC 가 있으므로 여기서 멈추지 않는다.
+         * WinNAT 드라이버가 멈춰 있으면 먼저 시작해 본다 (vps-setup 에서만, vps-check 는 아무것도 바꾸지 않는다) */
+        if (install_missing && !strstr(out, "WinNat=Running")) {
+            char again[512];
+            pf("  WinNAT 드라이버(winnat)가 실행 중이 아니라 시작합니다.\n");
+            run_ok("sc.exe start winnat");
+            if (ps("try{Get-NetNat | Out-Null;'NetNat=OK'}catch{'NetNat=FAIL'}", again, sizeof again) && strstr(again, "NetNat=OK")) {
+                pf("  WinNAT 사용 가능해졌습니다.\n");
+                return TRUE;
+            }
+        }
+        g_netnat_query_broken = TRUE;
+        say(C_YELLOW,
+            "  주의: Get-NetNat(NAT 조회)이 \"잘못된 클래스입니다(0x80041010)\" 로 실패합니다.\n"
+            "        원본 스크립트처럼 NAT 생성(New-NetNat)은 될 수 있으므로 계속 진행합니다.\n"
+            "        생성까지 실패하면 그 자리에서 멈추고 설치한 터널을 자동으로 되돌립니다.\n");
+        print_diag(out);
+    }
     if (strstr(out, "NetFirewall=INVALID_CLASS")) { print_wmi_help("MSFT_NetFirewallRule", out); return FALSE; }
     if (strstr(out, "NetRoute=INVALID_CLASS")) { print_wmi_help("MSFT_NetRoute", out); return FALSE; }
     if (strstr(out, "NetIPInterface=INVALID_CLASS")) { print_wmi_help("MSFT_NetIPInterface", out); return FALSE; }
-    if (strstr(out, "NetNat=ERROR") || strstr(out, "NetFirewall=ERROR") || strstr(out, "NetRoute=ERROR") || strstr(out, "NetIPInterface=ERROR")) {
+    if (strstr(out, "NetFirewall=ERROR") || strstr(out, "NetRoute=ERROR") || strstr(out, "NetIPInterface=ERROR")) {
         say(C_RED, "네트워크 cmdlet 점검이 실패했습니다.\n");
         print_diag(out);
         ok = FALSE;
@@ -155,8 +180,16 @@ BOOL gateway_apply(void)
         snprintf(s + strlen(s), sizeof s - strlen(s),
                  "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol TCP -ExternalIPAddress '0.0.0.0/24' "
                  "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", tcps, O.clientip);
-    if (!ps_step(s, "NAT 구성")) {
-        say(C_YELLOW, "일부 설정이 이미 적용됐을 수 있습니다. 되돌리려면: vps-uninstall -force\n");
+    if (!ps(s, out, sizeof out)) {
+        trim(out);
+        say(C_RED, "NAT 구성 실패 (New-NetNat): %s\n", *out ? out : "(메시지 없음)");
+        if (g_netnat_query_broken || strstr(out, "0x80041010") || strstr(out, "Invalid class") || strstr(out, "잘못된 클래스")) {
+            char diag[2048];
+            print_wmi_help("MSFT_NetNat / WinNAT", ps(PREFLIGHT_PS, diag, sizeof diag) ? diag : "");
+        }
+        step("되돌리기: 방금 설치한 터널 서비스 제거");
+        pf("  %s\n", tunnel_remove(TUN_VPS) ? "완료" : "실패 - vps-uninstall -force 로 정리하세요");
+        pf("  (IP 포워딩 설정은 그대로 둡니다. 끄려면 vps-uninstall -force -disable-routing)\n");
         return FALSE;
     }
     ports_str(O.udp, O.nudp, udps, sizeof udps);
