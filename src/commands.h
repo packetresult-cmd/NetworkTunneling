@@ -5,6 +5,7 @@
 int cmd_install_wireguard(void);
 int cmd_vps_setup(void);
 int cmd_vps_check(void);
+int cmd_winnat_enable(void);
 int cmd_vps_status(void);
 int cmd_ports(void);
 int cmd_vps_uninstall(void);

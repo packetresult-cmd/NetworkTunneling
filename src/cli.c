@@ -20,6 +20,7 @@ void usage(void)
        "  install-wireguard    WireGuard 설치(없을 때만, " WG_NOTE ")\n"
        "  vps-check            [VPS] 설치 전 점검 (NAT/WMI/iptables 사용 가능 여부, 변경 없음)\n"
        "  vps-setup            [VPS] 게이트웨이 구성 + client-gamepc.conf 생성\n"
+       "  winnat-enable        [VPS, Windows] New-NetNat 이 '잘못된 클래스' 로 실패할 때 Hyper-V 등 기능 켜기 (재부팅 필요)\n"
        "  vps-status           [VPS] 터널/NAT/방화벽 상태\n"
        "  ports                열 포트 보기 (저장된 설정 + 실제 적용된 NAT/방화벽). -udp/-tcp 를 주면 바로 변경 적용\n"
        "  vps-uninstall        [VPS] 구성 제거\n"
@@ -126,6 +127,7 @@ int dispatch(const char *cmd)
 {
     if (!_stricmp(cmd, "install-wireguard")) return cmd_install_wireguard();
     if (!_stricmp(cmd, "vps-check")) return cmd_vps_check();
+    if (!_stricmp(cmd, "winnat-enable")) return cmd_winnat_enable();
     if (!_stricmp(cmd, "vps-setup")) return cmd_vps_setup();
     if (!_stricmp(cmd, "vps-status")) return cmd_vps_status();
     if (!_stricmp(cmd, "ports")) return cmd_ports();

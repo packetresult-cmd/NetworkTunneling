@@ -510,6 +510,21 @@ static void draw_verify(App *a, SDL_FRect r, bool busy)
         const char *args[] = { "install-wireguard", NULL };
         run_cli(a, "WireGuard 설치", args);
     }
+#ifdef _WIN32
+    y += bh + S(ui, 22);
+    ui_text_bold(ui, x, y, "Windows VPS 도구", COL_TEXT);
+    y += (float)ui->line_h + S(ui, 8);
+    wrap_text(a, x, y, w, "VPS 설치 중 'New-NetNat ... 잘못된 클래스입니다' 가 나오면, 이 Windows 에 WinNAT 관리 기능이 꺼져 있는 것입니다. "
+                          "아래 버튼으로 Hyper-V(Home 은 HypervisorPlatform)를 켜고 재부팅하세요.", COL_DIM);
+    y += 3 * ((float)ui->line_h + S(ui, 2)) + S(ui, 6);
+    if (ui_button(ui, "winnat_enable", (SDL_FRect){ x, y, S(ui, 320), bh }, "WinNAT 기능 켜기 (재부팅 필요)", !busy, BTN_NORMAL)) {
+        if (confirm(a, "WinNAT 기능 켜기", "Hyper-V(Home 은 HypervisorPlatform)를 켭니다. 재부팅이 필요하고,\n"
+                                           "VirtualBox/VMware 같은 다른 가상화 프로그램의 동작 방식이 바뀔 수 있습니다.")) {
+            const char *args[] = { "winnat-enable", "-force", NULL };
+            run_cli(a, "WinNAT 기능 켜기", args);
+        }
+    }
+#endif
 }
 
 static void draw_log(App *a, SDL_FRect r)

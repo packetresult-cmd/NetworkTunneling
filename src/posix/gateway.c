@@ -321,3 +321,10 @@ void firewall_list(void)
     }
     if (!shown) pf("  (없음%s)\n", fw_backend() == FW_NONE ? " - 활성 ufw/firewalld 없음" : "");
 }
+
+/* Linux 는 iptables 를 쓰므로 켤 기능이 없다 */
+int gateway_enable_nat_feature(void)
+{
+    pf("Linux 에서는 필요 없습니다 (iptables NAT 사용).\n");
+    return 0;
+}

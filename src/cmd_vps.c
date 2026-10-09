@@ -175,3 +175,14 @@ int cmd_vps_uninstall(void)
     pf("  WireGuard 프로그램 자체는 지우지 않았습니다.\n");
     return 0;
 }
+
+/* ------------------------------------------------------------------ winnat-enable */
+int cmd_winnat_enable(void)
+{
+    step("WinNAT 기능 켜기 (Windows)");
+    pf("  New-NetNat 이 '잘못된 클래스입니다' 로 실패하는 Windows 에서 필요합니다.\n"
+       "  Hyper-V(Home 은 HypervisorPlatform)를 켜고, 재부팅이 필요합니다.\n"
+       "  VirtualBox/VMware 같은 다른 가상화 프로그램의 동작 방식이 바뀔 수 있습니다.\n");
+    if (!O.force && !confirm("계속하려면 y 입력")) { pf("취소했습니다.\n"); return 0; }
+    return gateway_enable_nat_feature();
+}

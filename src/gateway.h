@@ -12,7 +12,8 @@ BOOL gateway_present(void);            /* 이 프로그램이 만든 NAT 구성�
 BOOL gateway_remove(void);             /* NAT 구성 제거 */
 BOOL gateway_disable_routing(void);    /* IP 포워딩 끄기 */
 void gateway_status(void);             /* NAT 상태 한 줄 출력 */
-void gateway_list_ports(void);         /* 실제로 적용된 포트 전달(DNAT) 목록 출력 */
+void gateway_list_ports(void);
+int  gateway_enable_nat_feature(void);  /* Windows: WinNAT 을 쓰기 위한 Hyper-V 등 기능 켜기 (재부팅 필요) */         /* 실제로 적용된 포트 전달(DNAT) 목록 출력 */
 
 const char *firewall_label(void);      /* 화면 표시용 이름 */
 BOOL firewall_remove(void);
