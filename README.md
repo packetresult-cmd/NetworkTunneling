@@ -9,6 +9,7 @@
 - [사용 가이드 (빌드된 exe 사용법)](docs/USAGE.md)
 - [보안 기획서 (게임 포트 스푸핑/플러드 방어 설계)](docs/SECURITY-DESIGN.md)
 - [코드 설계 (주소 검증 게이트웨이 구현 설계)](docs/CODE-DESIGN.md)
+- [운영·테스트 가이드 (게이트웨이 실행·격리 랩 검증)](docs/OPERATIONS.md)
 - [자동화·웹 동작 설계 (가입→에이전트→대시보드)](docs/AUTOMATION-DESIGN.md)
 - [비즈니스 모델 (세그먼트·쐐기·법률·로드맵)](docs/BUSINESS-MODEL.md)
 - [과금 모델 기획서 (요금제·대역폭 리스크·경쟁 포지셔닝)](docs/PRICING.md)
