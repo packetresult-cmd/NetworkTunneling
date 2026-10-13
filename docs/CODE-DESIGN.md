@@ -171,6 +171,7 @@ const GameProto *proto_for(const char *name);  /* 없으면 NULL → generic */
   `-gw-udp a,b` `-gw-tcp a,b` `-backend-ip` `-game source|raknet|generic` `-meter-dir` `-port-cap <bytes>` `-newsrc-rate <n>` `-sess-timeout <ms>`.
 - `cli.c dispatch()`에 `if (!_stricmp(cmd,"gateway")) return cmd_gateway();`, `usage()`에 설명 1줄, `menu.c`에 항목 추가.
 - **`vps-setup` 연동**: `cmd_vps.c`의 DNAT를 게이트웨이 리슨 포트로 향하게(플레이어 → 게이트웨이 → DNAT/터널). 기존 `-udp/-tcp` 포트 옵션 재사용.
+- **자동화 연동(`enroll`/`agent`)**: 위 CLI 옵션을 사람이 입력하는 대신 **원격 설정으로 채워 기존 `cmd_*`를 호출**하는 오케스트레이션 레이어는 [자동화·웹 동작 설계](AUTOMATION-DESIGN.md). 본 게이트웨이(`guard_*`)·계량(`guard_meter.c`)이 그 대시보드·과금의 데이터 원천이다.
 
 ---
 
