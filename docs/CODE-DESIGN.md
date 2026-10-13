@@ -78,18 +78,31 @@ typedef struct { session *slots; size_t cap, used; } sess_table;
 ```
 
 ```c
-/* 게이트웨이 설정 (Opts 확장 또는 전용 struct) */
+/* 멀티테넌트 라우트 — 공유 IP + 포트 멀티플렉싱의 핵심(기본 설계).
+ * 공개 리슨 포트(범위) → 해당 테넌트의 백엔드(WireGuard 피어)로 라우팅.
+ * BYO-VPS      = 라우트 1개(모든 포트 → 자기 게임 PC) = 단일 테넌트(degenerate).
+ * 관리형 공유 릴레이 = 라우트 N개(테넌트별 포트 범위 → 각 테넌트 터널).
+ * 공인 IP는 소수만 쓰고 고객은 포트로 분리 → IP 조달 규제 회피(BUSINESS-MODEL §5). */
 typedef struct {
-    int   listen_udp[MAX_PORTS], n_udp;   /* 플레이어가 접속하는 공개 UDP */
-    int   listen_tcp[MAX_PORTS], n_tcp;
-    char  backend_ip[32];                 /* DNAT 뒤 실제 대상(터널 IP) */
+    unsigned short pub_lo, pub_hi;        /* 이 테넌트에 배정된 공개 포트 범위 */
+    unsigned char  proto;                 /* IPPROTO_UDP / TCP */
+    char  backend_ip[32];                 /* 테넌트 WireGuard 터널 IP */
+    unsigned short backend_port_base;     /* 포트 오프셋 매핑 시 기준 */
+    char  game[16];                       /* per-game 모듈: generic|source|raknet */
+    unsigned long long cap_bytes;         /* 테넌트/플랜 egress 상한(0=무제한) */
+    unsigned tenant_id;
+} route;
+
+typedef struct {
+    route *routes; size_t n_routes;       /* 공개 포트 → 테넌트 라우팅 테이블 */
     int   newsrc_per_sec_per_24;          /* 신규 소스 레이트리밋 */
     int   sess_timeout_ms;                /* 공격적 타임아웃(초 단위) */
     char  meter_dir[MAX_PATH];            /* 계량 로그 적재 위치 */
-    char  game[16];                       /* "generic"|"source"|"raknet" */
-    unsigned long long port_cap_bytes;    /* Free/플랜 egress 상한(0=무제한) */
 } guard_cfg;
+
+route *route_for(guard_cfg *c, unsigned short pub_port, unsigned char proto);
 ```
+> **기본값**: 공유 IP + 포트 멀티플렉싱. 하나의 공인 IP 뒤에서 고객은 **포트 범위로 분리**되고, 세션은 `route`로 테넌트를 찾는다. BYO-VPS는 라우트 1개짜리 특수 경우일 뿐, 동일 코드 경로를 쓴다. 전용 IP는 라우트를 전용 IP에 바인딩하는 **예외 옵션**이다.
 
 ---
 
@@ -100,9 +113,11 @@ typedef struct {
 guard_run(cfg):
   열기: 각 listen_udp 포트에 UDP 소켓, 백엔드로 보낼 소켓
   루프 (WSAPoll/select 다중화):
-    pkt = recvfrom(public_sock)                 # 플레이어 → 게이트웨이
-    s = session_find_or_new(table, src, game_port, UDP)
-    meter_in(s, len)                            # §6 카운터(패킷당 로그 아님)
+    pkt, pub_port = recvfrom(public_sock)       # 플레이어 → 게이트웨이
+    rt = route_for(cfg, pub_port, UDP)          # 공개 포트 → 테넌트(멀티테넌트 라우팅)
+    if !rt: drop; continue                      # 배정 안 된 포트
+    s = session_find_or_new(table, src, pub_port, UDP)   # 세션 키에 공개 포트 포함
+    meter_in(s, rt, len)                        # §6 카운터(테넌트별, 패킷당 로그 아님)
     switch s.state:
       UNVERIFIED:
         if !rl_allow_new_source(src):           # 서브넷 레이트리밋
@@ -112,8 +127,9 @@ guard_run(cfg):
                        : OBSERVE                   # generic: 양방향 관찰
         forward_min(s, pkt)                      # 최소 패킷만 백엔드로
       VERIFIED:
+        if rt.cap_bytes && tenant_egress(rt) >= rt.cap_bytes: drop; continue  # 테넌트/플랜 cap
         if !bucket_take(&s.tb, len): drop; continue   # pps/bps 제한
-        forward(s, pkt)                          # 백엔드로 포워딩
+        forward(s, rt.backend_ip, pkt)           # 그 테넌트의 백엔드로 포워딩
     # 백엔드 → 플레이어 역방향: recvfrom(backend_sock) → sendto(player)
     #   generic: 역방향 응답을 본 뒤 후속 정방향이 오면 VERIFIED 승격(양방향 관찰)
     meter_out(s, rlen)
@@ -153,7 +169,7 @@ const GameProto *proto_for(const char *name);  /* 없으면 NULL → generic */
 | 롤링 윈도우(최근 N초 bps/pps) | 링버퍼 카운터, 급증 감지 |
 | 패킷당 로그 금지 | `meter_in/out`은 **카운터 증가만**, 주기 flush |
 | 로그 오프로드(§6.4) | append → atomic `rename(.sending)` → 전송 → **성공 확인 → 삭제**, 보관 상한(디스크 포화 방지) |
-| 과금/상한 | `port_cap_bytes` 초과 시 신규 포워딩 중단(Free cap enforce) → [PRICING](PRICING.md) |
+| 과금/상한 | `route.cap_bytes`(테넌트별) 초과 시 신규 포워딩 중단(Free cap enforce) → [PRICING](PRICING.md) |
 
 ---
 

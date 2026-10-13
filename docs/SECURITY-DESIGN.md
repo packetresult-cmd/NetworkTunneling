@@ -130,6 +130,8 @@ state = { UNVERIFIED | VERIFIED }, last_seen, pkt_budget(token bucket)
 
 **권고**: **MVP는 A(유저스페이스 게이트웨이)** 로 generic 토대를 빠르게 세운다 — `verify.c` 소켓·A2S 재사용, 프로토콜 검증이 유저스페이스에 자연스러움. **단, generic UDP 검증이 리눅스 conntrack "assured" 상태와 같은 원리(§3.2)이므로, 데이터플레인을 리눅스로 두면 nftables/conntrack + XDP 로 generic UDP를 커널에서 고성능·저누수로 처리**할 수 있다 → **스케일·고pps 단계에서 B(리눅스+XDP)로 이전**을 적극 검토(모든 TCP/UDP 범용 지원 목표와도 부합). 즉 **MVP=Windows 유저스페이스, 본선=리눅스 데이터플레인**이 유력한 경로.
 
+**테넌시(공유 IP + 포트 멀티플렉싱이 기본)**: 게이트웨이는 **공개 리슨 포트(범위) → 테넌트 백엔드**로 라우팅한다. 관리형 공유 릴레이는 **하나의 공인 IP 뒤에 여러 고객을 포트 범위로 분리**(소수 IP만 사용 → 공인 IP 조달 규제 회피, [BUSINESS-MODEL §5](BUSINESS-MODEL.md)), BYO-VPS는 라우트 1개짜리 단일 테넌트다. 구현 자료구조는 [코드 설계 §3·§4](CODE-DESIGN.md)의 `route` 테이블.
+
 ---
 
 ## 5. 부가 방어 (OS/설정 레벨, 저비용)
