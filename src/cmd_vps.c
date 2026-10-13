@@ -84,24 +84,30 @@ int cmd_vps_setup(void)
     }
     pf("  포워딩: " TUN_VPS ", %s\n", out);
 
-    step("WinNAT 구성");
     ports_str(O.udp, O.nudp, udps, sizeof udps);
     ports_str(O.tcp, O.ntcp, tcps, sizeof tcps);
-    snprintf(s, sizeof s,
-             "Get-NetNatStaticMapping -NatName '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNatStaticMapping -Confirm:$false;"
-             "Get-NetNat -Name '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNat -Confirm:$false;"
-             "New-NetNat -Name '" NAT_NAME "' -InternalIPInterfaceAddressPrefix '%s' | Out-Null;", O.subnet);
-    if (O.nudp)
-        snprintf(s + strlen(s), sizeof s - strlen(s),
-                 "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol UDP -ExternalIPAddress '0.0.0.0/24' "
-                 "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", udps, O.clientip);
-    if (O.ntcp)
-        snprintf(s + strlen(s), sizeof s - strlen(s),
-                 "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol TCP -ExternalIPAddress '0.0.0.0/24' "
-                 "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", tcps, O.clientip);
-    if (!ps_step(s, "NAT 구성")) return 1;
-    for (i = 0; i < O.nudp; i++) pf("  UDP %d → %s:%d\n", O.udp[i], O.clientip, O.udp[i]);
-    for (i = 0; i < O.ntcp; i++) pf("  TCP %d → %s:%d\n", O.tcp[i], O.clientip, O.tcp[i]);
+    if (!O.gw_mode) {
+        step("WinNAT 구성");
+        snprintf(s, sizeof s,
+                 "Get-NetNatStaticMapping -NatName '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNatStaticMapping -Confirm:$false;"
+                 "Get-NetNat -Name '" NAT_NAME "' -ErrorAction SilentlyContinue | Remove-NetNat -Confirm:$false;"
+                 "New-NetNat -Name '" NAT_NAME "' -InternalIPInterfaceAddressPrefix '%s' | Out-Null;", O.subnet);
+        if (O.nudp)
+            snprintf(s + strlen(s), sizeof s - strlen(s),
+                     "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol UDP -ExternalIPAddress '0.0.0.0/24' "
+                     "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", udps, O.clientip);
+        if (O.ntcp)
+            snprintf(s + strlen(s), sizeof s - strlen(s),
+                     "foreach($p in %s){Add-NetNatStaticMapping -NatName '" NAT_NAME "' -Protocol TCP -ExternalIPAddress '0.0.0.0/24' "
+                     "-ExternalPort $p -InternalIPAddress '%s' -InternalPort $p | Out-Null};", tcps, O.clientip);
+        if (!ps_step(s, "NAT 구성")) return 1;
+        for (i = 0; i < O.nudp; i++) pf("  UDP %d → %s:%d\n", O.udp[i], O.clientip, O.udp[i]);
+        for (i = 0; i < O.ntcp; i++) pf("  TCP %d → %s:%d\n", O.tcp[i], O.clientip, O.tcp[i]);
+    } else {
+        step("게이트웨이 모드: 커널 DNAT 생략");
+        pf("  'gateway' 명령이 공개 포트(UDP %s / TCP %s)를 직접 리슨·검증합니다.\n",
+           O.nudp ? udps : "-", O.ntcp ? tcps : "-");
+    }
 
     step("Windows 방화벽");
     if (!firewall_remove()) return 1;
@@ -111,12 +117,18 @@ int cmd_vps_setup(void)
     if (O.ntcp && !firewall_rule("ASSM Tunnel - Game TCP", "TCP", tcps)) return 1;
 
     step("게임 PC용 설정 생성");
-    /* 0.0.0.0/0 대신 /1 두 개: wireguard-windows 의 자동 킬스위치(LAN 차단)를 피하면서 전체 트래픽을 터널로 보냄 */
-    snprintf(text, sizeof text,
-             "[Interface]\r\nPrivateKey = %s\r\nAddress = %s/%s\r\nDNS = %s\r\nMTU = %d\r\n\r\n"
-             "[Peer]\r\n# ASSM 게이트웨이 (Azure)\r\nPublicKey = %s\r\nEndpoint = %s:%d\r\n"
-             "AllowedIPs = 0.0.0.0/1, 128.0.0.0/1\r\nPersistentKeepalive = 25\r\n",
-             cli.priv, O.clientip, prefix, O.dns, O.mtu, srv.pub, pub, O.wgport);
+    /* 전체 터널: 0.0.0.0/0 대신 /1 두 개(wireguard-windows 킬스위치 회피).
+     * 게이트웨이 모드: 스플릿 터널 — VPS 터널 IP 만 라우팅(게임 PC 는 자기 인터넷 유지). */
+    {
+        char allowed[64];
+        if (O.gw_mode) snprintf(allowed, sizeof allowed, "%s/32", O.serverip);
+        else           snprintf(allowed, sizeof allowed, "0.0.0.0/1, 128.0.0.0/1");
+        snprintf(text, sizeof text,
+                 "[Interface]\r\nPrivateKey = %s\r\nAddress = %s/%s\r\nDNS = %s\r\nMTU = %d\r\n\r\n"
+                 "[Peer]\r\n# ASSM 게이트웨이\r\nPublicKey = %s\r\nEndpoint = %s:%d\r\n"
+                 "AllowedIPs = %s\r\nPersistentKeepalive = 25\r\n",
+                 cli.priv, O.clientip, prefix, O.dns, O.mtu, srv.pub, pub, O.wgport, allowed);
+    }
     if (!write_file(cconf, text)) { say(C_RED, "클라이언트 설정 저장 실패\n"); return 1; }
 
     pf("\n");
@@ -126,6 +138,14 @@ int cmd_vps_setup(void)
     say(C_YELLOW, "남은 작업 (Azure 포털 → VM → 네트워킹 → 인바운드 포트 규칙):\n");
     pf("  UDP %d, %s 허용\n", O.wgport, udps);
     if (O.ntcp) pf("  TCP %s 허용\n", tcps);
+    if (O.gw_mode) {
+        pf("\n");
+        say(C_CYAN, "이 VPS에서 게이트웨이를 실행하세요 (게임 PC 터널·서버가 올라온 뒤):\n");
+        pf("  assm-tunnel gateway");
+        if (O.nudp) pf(" -udp %s", udps);
+        if (O.ntcp) pf(" -tcp %s", tcps);
+        pf(" -backend-ip %s\n", O.clientip);
+    }
     return 0;
 }
 

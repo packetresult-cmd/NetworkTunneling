@@ -35,7 +35,48 @@ cmake -S . -B build && cmake --build build --config Release
 
 ---
 
-## 3. 실행
+## 3. 빠른 시작 — VPS · 게임 PC · 플레이어 (게이트웨이 모드)
+
+전제: 공인 IP를 가진 Windows VPS 1대 + 집 게임 PC 1대. 둘 다 `assm-tunnel.exe` 준비, **관리자 권한**으로 실행.
+
+### (1) VPS에서
+```
+# 1) WireGuard 없으면 설치
+assm-tunnel.exe install-wireguard
+
+# 2) 게이트웨이 모드로 구성 (커널 DNAT 생략 → 게이트웨이가 실제 경로 + 스플릿 터널 conf)
+assm-tunnel.exe vps-setup -gateway -public-ip <VPS공인IP> -udp 7777,7778,27015 -tcp 27020
+```
+- `C:\ProgramData\ASSM-Tunnel\client-gamepc.conf` 가 생성된다 → **안전한 방법(RDP 클립보드/드라이브)으로 게임 PC에 복사**.
+- 클라우드 방화벽(예: Azure NSG)에서 **UDP wg포트(기본 51820) + 게임 UDP/TCP 포트**를 인바운드 허용.
+- 명령 끝에 실행할 `gateway ...` 명령이 그대로 안내된다.
+
+### (2) 게임 PC에서
+```
+assm-tunnel.exe gamepc-install -config <복사한 client-gamepc.conf 경로>
+assm-tunnel.exe gamepc-up        # 핸드셰이크·출구 IP 확인
+```
+그다음 **게임 서버를 평소대로 실행**(ARK 등). 게임 서버가 해당 포트로 리슨 중이어야 한다.
+
+### (3) VPS로 돌아와 게이트웨이 실행
+```
+assm-tunnel.exe gateway -udp 7777,7778,27015 -tcp 27020 -backend-ip 10.8.0.2
+```
+- `10.8.0.2` = 게임 PC 터널 IP(= `vps-setup` 의 `-client-ip` 기본값).
+- "게이트웨이 시작: UDP n포트, TCP m포트" 출력 후 포그라운드 유지(Ctrl+C 중지). 작업 스케줄러로 상주시켜도 된다.
+
+### (4) 플레이어
+게임에서 **`<VPS공인IP>:게임포트`** 로 평소처럼 접속. **별도 설치 없음**(이게 메시 VPN 대비 강점).
+
+### 확인
+- 접속 시 게이트웨이 콘솔에 세션 생성·정상 플레이. `meter.log` 에 10초마다 사용량.
+- 위조 UDP 드롭은 격리 랩(§5)에서 실측.
+
+> **딸깍 수준 요약**: 플레이어 = 딸깍(IP:포트). 운영자 = VPS 2단계(`vps-setup -gateway` → `gateway`) + 게임 PC 2단계(`gamepc-install` → `gamepc-up`) + conf 1회 복사. "가입 한 번 → 에이전트 딸깍" 전자동(enroll/agent)은 아직 미구현([AUTOMATION-DESIGN](AUTOMATION-DESIGN.md)).
+
+> **일반(비게이트웨이) 모드**: `-gateway` 없이 `vps-setup` 하면 기존 커널 DNAT 방식(전체 터널, 방어 없음)이다. 방어 게이트웨이를 쓰려면 반드시 `-gateway`.
+
+## 4. 게이트웨이 옵션 (상세)
 
 ```
 assm-tunnel.exe gateway -udp 7777,7778,27015 -tcp 27020 -backend-ip 10.8.0.2 -game generic -cap 0
@@ -56,7 +97,7 @@ assm-tunnel.exe gateway -udp 7777,7778,27015 -tcp 27020 -backend-ip 10.8.0.2 -ga
 
 ---
 
-## 4. 테스트 (격리 랩) — ⚠️ 반드시 본인 격리망에서, 자기 게이트웨이 대상으로만
+## 5. 테스트 (격리 랩) — ⚠️ 반드시 본인 격리망에서, 자기 게이트웨이 대상으로만
 
 > 공격 트래픽 주입 테스트는 타 시스템 대상 금지. 자신의 VM/랩에서만.
 
@@ -89,7 +130,7 @@ ncat -u <GW_IP> 27015
 
 ---
 
-## 5. 운영
+## 6. 운영
 
 - **배포**: VPS에 exe 복사 → `vps-setup`으로 WireGuard/터널 구성 → `gateway` 실행. 서비스 상주화는 미구현이라 수동 실행 또는 작업 스케줄러 등록.
 - **모니터링**: `meter.log`(테넌트별 egress=비용·과금 근거). 세션 수·드롭 통계의 `vps-status` 노출은 미구현(C-4).
@@ -98,7 +139,7 @@ ncat -u <GW_IP> 27015
 
 ---
 
-## 6. 트러블슈팅
+## 7. 트러블슈팅
 
 | 증상 | 점검 |
 |---|---|
@@ -109,9 +150,9 @@ ncat -u <GW_IP> 27015
 
 ---
 
-## 7. 알려진 한계 (운영 유의)
+## 8. 알려진 한계 (운영 유의)
 
-- **실기 검증 미완** — 위 랩 검증(§4) 전까지는 방어 동작이 코드상 설계대로일 뿐 실측되지 않음.
+- **실기 검증 미완** — 위 랩 검증(§5) 전까지는 방어 동작이 코드상 설계대로일 뿐 실측되지 않음. `vps-setup -gateway` 경로도 mingw 빌드까지만 확인(Windows 실측 전).
 - **볼류메트릭은 자체 불가** — 회선 포화는 상단 스크러빙 구매([SECURITY §7](SECURITY-DESIGN.md)).
 - **미구현**: 관리형 멀티테넌트 설정 로딩, `vps-status` 통계, per-game A2S 강화, NIC 2지점·롤링윈도우 계량, 리눅스 데이터플레인([CODE-DESIGN §13](CODE-DESIGN.md)).
 - **품질**: 백엔드 응답 디먹스 O(세션수), TCP 스레드 graceful drain 미구현.

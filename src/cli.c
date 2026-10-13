@@ -33,7 +33,8 @@ void usage(void)
        "  -force                확인 질문 생략\n"
        "  -target <주소>  -query-port <N>  -steam-key <KEY>  -timeout <ms>   verify 옵션\n"
        "  -wg-version <X.Y.Z>   설치할 WireGuard 버전 지정 (기본: 최신)\n"
-       "  -no-auto-install      WireGuard 자동 설치 끄기\n");
+       "  -no-auto-install      WireGuard 자동 설치 끄기\n"
+       "  -gateway              vps-setup: 커널 DNAT 대신 게이트웨이 경로로 구성(스플릿 터널 conf)\n");
 }
 
 static BOOL take(int argc, char **argv, int *i, const char *name, char *dst, size_t sz)
@@ -65,6 +66,7 @@ BOOL parse_opts(int argc, char **argv, int from)
         else if (flag(argv[i], "keep-config")) O.keep_config = 1;
         else if (flag(argv[i], "force") || flag(argv[i], "yes")) O.force = 1;
         else if (flag(argv[i], "no-auto-install")) O.no_auto_install = 1;
+        else if (flag(argv[i], "gateway")) O.gw_mode = 1;
         else if (flag(argv[i], "elevated")) { /* 내부용 */ }
         else if (take(argc, argv, &i, "config", O.config, sizeof O.config)) {}
         else if (take(argc, argv, &i, "public-ip", O.publicip, sizeof O.publicip)) {}

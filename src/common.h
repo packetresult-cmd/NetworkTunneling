@@ -37,6 +37,7 @@ typedef struct {
     char backendip[48];   /* 백엔드(게임 PC 터널 IP). 비면 10.8.0.2 */
     int  gw_cap_mb;       /* 테넌트 egress 상한(MB, 0=무제한) */
     char game[16];        /* per-game 모듈: generic|source */
+    int  gw_mode;         /* vps-setup: 커널 DNAT 생략(게이트웨이가 경로) + 스플릿 터널 conf */
 } Opts;
 
 extern Opts O;

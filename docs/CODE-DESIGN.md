@@ -252,6 +252,7 @@ const GameProto *proto_for(const char *name);  /* 없으면 NULL → generic */
 | SYN cookie | OS 설정 | 코드 아님(SECURITY §5, VPS OS 설정) |
 | `vps-status` 게이트웨이 통계 노출 | ❌ 미구현 | 게이트웨이가 상태를 공유 안 함 → 서비스화 후 (C-4) |
 | 관리형 멀티테넌트 설정파일 로딩 | 📋 | `cmd_gateway`는 BYO 단일 라우트만(AUTOMATION BYO 우선) |
+| `vps-setup` ↔ gateway 경로 배선 | ✅ | `vps-setup -gateway`: 커널 DNAT 생략 + 스플릿 터널 conf → gateway가 실제 데이터 경로(이전엔 DNAT가 우회) |
 | enroll/agent 자동화·웹 컨트롤 플레인 | 📋 범위 밖 | [AUTOMATION-DESIGN](AUTOMATION-DESIGN.md)(별도 스택) |
 | 리눅스 데이터플레인(XDP) | 📋 | C-6 |
 

@@ -37,6 +37,8 @@ int menu(void)
             ask("VPS 공인 IP (비우면 자동 감지)", "", O.publicip, sizeof O.publicip);
             menu_ports("게임 UDP 포트 ('-' = 없음)", O.udp, &O.nudp);
             menu_ports("게임 TCP 포트 ('-' = 없음)", O.tcp, &O.ntcp);
+            ask("게이트웨이 모드? (커널 DNAT 대신 게이트웨이 경로) (y/N)", "n", v, sizeof v);
+            O.gw_mode = (v[0] == 'y' || v[0] == 'Y');
             ask("키 재생성? (y/N)", "n", v, sizeof v);
             O.regenerate = (v[0] == 'y' || v[0] == 'Y');
             rc = cmd_vps_setup();
@@ -78,6 +80,6 @@ int menu(void)
         default: say(C_YELLOW, "잘못된 선택입니다.\n"); continue;
         }
         if (rc) say(C_YELLOW, "(종료 코드 %d)\n", rc);
-        O.force = 0; O.purge = 0; O.disable_routing = 0; O.keep_config = 0; O.regenerate = 0;
+        O.force = 0; O.purge = 0; O.disable_routing = 0; O.keep_config = 0; O.regenerate = 0; O.gw_mode = 0;
     }
 }
