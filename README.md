@@ -8,6 +8,8 @@
 - [빌드 가이드 (Linux / Windows)](docs/BUILD.md)
 - [사용 가이드 (빌드된 exe 사용법)](docs/USAGE.md)
 - [보안 기획서 (게임 포트 스푸핑/플러드 방어 설계)](docs/SECURITY-DESIGN.md)
+- [코드 설계 (주소 검증 게이트웨이 구현 설계)](docs/CODE-DESIGN.md)
+- [비즈니스 모델 (세그먼트·쐐기·법률·로드맵)](docs/BUSINESS-MODEL.md)
 - [과금 모델 기획서 (요금제·대역폭 리스크·경쟁 포지셔닝)](docs/PRICING.md)
 
 ## 소스 구성 (src/)

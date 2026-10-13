@@ -192,7 +192,7 @@ state = { UNVERIFIED | VERIFIED }, last_seen, pkt_budget(token bucket)
 
 ## 8. 코드 반영 지점 (이 레포)
 
-- **신규 모듈 제안**: `src/guard/` (유저스페이스 게이트웨이) — recvfrom 루프, 세션 테이블, generic 검증 + 선택적 per-game 플러그인.
+- **신규 모듈 제안**: `src/guard_*.c` (유저스페이스 게이트웨이, **평면 배치** — `CMakeLists.txt`가 `src/*.c`만 glob하므로 하위 디렉터리 대신 평면으로 둔다. 빌드 변경 0.) — recvfrom 루프, 세션 테이블, generic 검증 + 선택적 per-game 플러그인. **상세 구현 설계·자료구조·의사코드는 [코드 설계](CODE-DESIGN.md).**
   - `guard.c/h` : 소켓 루프 + 세션 테이블 + token bucket + **generic 검증(TCP 핸드셰이크 / UDP 양방향 관찰)** ← 게임 무관, 토대
     + 세션별 byte/pkt 카운터(§6 계량)
   - `game_source.c` : (옵션) Source(A2S) 강화 — **`cmd_verify.c`의 A2S 챌린지 로직 추출·공유**
@@ -200,7 +200,7 @@ state = { UNVERIFIED | VERIFIED }, last_seen, pkt_budget(token bucket)
   - per-game 모듈은 **플러그인 인터페이스**로 꽂고, 없으면 generic 으로 폴백.
 - **설정 연동**: `cmd_vps.c` 의 DNAT 매핑을 **게이트웨이 리슨 포트로 변경**(플레이어 → 게이트웨이 → 터널). 기존 `-udp/-tcp` 포트 옵션 재사용.
 - **상태 노출**: `vps-status` 에 게이트웨이 세션 수·드롭 통계 추가.
-- **원칙 유지**: 외부 라이브러리 없음(Win32/Winsock) 기조 유지.
+- **원칙 유지**: 외부 라이브러리 없음(Win32/Winsock) + **콘텐츠 비열람·무저장**(검증은 헤더/핸드셰이크/왕복 관찰만, 페이로드 파싱·저장 금지) 기조 유지. 후자는 통신비밀보호법·개인정보보호법 리스크를 구조적으로 줄이는 불변식이다([BUSINESS-MODEL §5](BUSINESS-MODEL.md)).
 
 ---
 
