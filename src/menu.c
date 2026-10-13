@@ -28,7 +28,7 @@ int menu(void)
            " [게임 PC]\n"
            " 5) 설정 설치   6) 터널 켜기   7) 터널 끄기   8) 상태   9) 제거\n"
            " [공통]\n"
-           " v) 검증 (A2S / Steam 목록)\n"
+           " v) 검증 (A2S / Steam 목록)   g) 게이트웨이 실행(방어)\n"
            " 0) 종료\n");
         ask("선택", NULL, c, sizeof c);
         switch (c[0]) {
@@ -66,6 +66,13 @@ int menu(void)
             ask("쿼리 포트", "27015", v, sizeof v); O.qport = atoi(v);
             ask("Steam API 키 (생략 가능)", "", O.steamkey, sizeof O.steamkey);
             rc = cmd_verify();
+            break;
+        case 'g': case 'G':
+            ask("백엔드(게임 PC 터널 IP)", *O.backendip ? O.backendip : "10.8.0.2", O.backendip, sizeof O.backendip);
+            menu_ports("방어할 UDP 포트 ('-' = 없음)", O.udp, &O.nudp);
+            menu_ports("방어할 TCP 포트 ('-' = 없음)", O.tcp, &O.ntcp);
+            ask("게임 모듈 (generic/source)", *O.game ? O.game : "generic", O.game, sizeof O.game);
+            rc = cmd_gateway();
             break;
         case '0': case 'q': case 'Q': return 0;
         default: say(C_YELLOW, "잘못된 선택입니다.\n"); continue;

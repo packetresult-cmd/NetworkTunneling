@@ -12,5 +12,6 @@ int cmd_gamepc_down(void);
 int cmd_gamepc_status(void);
 int cmd_gamepc_uninstall(void);
 int cmd_verify(void);
+int cmd_gateway(void);
 
 #endif

@@ -33,6 +33,10 @@ typedef struct {
     int  regenerate, purge, disable_routing, force, keep_config, no_auto_install;
     char config[MAX_PATH], target[128], steamkey[128], wgver[32];
     int  qport, timeout_ms;
+    /* gateway (주소 검증 게이트웨이) */
+    char backendip[48];   /* 백엔드(게임 PC 터널 IP). 비면 10.8.0.2 */
+    int  gw_cap_mb;       /* 테넌트 egress 상한(MB, 0=무제한) */
+    char game[16];        /* per-game 모듈: generic|source */
 } Opts;
 
 extern Opts O;

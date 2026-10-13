@@ -13,4 +13,6 @@
 #include "commands.h"
 #include "admin.h"
 #include "cli.h"
+#include "gameproto.h"
+#include "guard.h"
 #endif

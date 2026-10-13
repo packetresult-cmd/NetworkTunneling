@@ -17,7 +17,8 @@ void usage(void)
        "  gamepc-down          [게임 PC] 터널 끄기\n"
        "  gamepc-status        [게임 PC] 상태\n"
        "  gamepc-uninstall     [게임 PC] 설정 제거\n"
-       "  verify               A2S_INFO 쿼리 / Steam 마스터 목록 확인 (-target 필요)\n\n"
+       "  verify               A2S_INFO 쿼리 / Steam 마스터 목록 확인 (-target 필요)\n"
+       "  gateway              [VPS] 주소 검증 게이트웨이 실행(위조/플러드 방어, -udp/-tcp 필요)\n\n"
        "옵션 (-name value 또는 --name=value):\n"
        "  -config <경로>        gamepc-install: client-gamepc.conf 경로\n"
        "  -public-ip <IP>       vps-setup: VPS 공인 IP (생략 시 자동 감지)\n"
@@ -70,6 +71,9 @@ BOOL parse_opts(int argc, char **argv, int from)
         else if (take(argc, argv, &i, "target", O.target, sizeof O.target)) {}
         else if (take(argc, argv, &i, "steam-key", O.steamkey, sizeof O.steamkey)) {}
         else if (take(argc, argv, &i, "wg-version", O.wgver, sizeof O.wgver)) {}
+        else if (take(argc, argv, &i, "backend-ip", O.backendip, sizeof O.backendip)) {}
+        else if (take(argc, argv, &i, "game", O.game, sizeof O.game)) {}
+        else if (take(argc, argv, &i, "cap", v, sizeof v)) { O.gw_cap_mb = atoi(v); }
         else if (take(argc, argv, &i, "wg-port", v, sizeof v)) { O.wgport = atoi(v); }
         else if (take(argc, argv, &i, "query-port", v, sizeof v)) { O.qport = atoi(v); }
         else if (take(argc, argv, &i, "timeout", v, sizeof v)) { O.timeout_ms = atoi(v); }
@@ -108,6 +112,7 @@ int dispatch(const char *cmd)
     if (!_stricmp(cmd, "gamepc-status")) return cmd_gamepc_status();
     if (!_stricmp(cmd, "gamepc-uninstall")) return cmd_gamepc_uninstall();
     if (!_stricmp(cmd, "verify")) return cmd_verify();
+    if (!_stricmp(cmd, "gateway")) return cmd_gateway();
     say(C_RED, "알 수 없는 명령: %s\n\n", cmd);
     usage();
     return 2;
