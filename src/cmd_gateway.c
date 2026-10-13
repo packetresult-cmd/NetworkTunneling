@@ -6,7 +6,7 @@
 
 static void add_route(gw_cfg *c, unsigned short port, int proto, const char *bip, unsigned long long cap, const char *game)
 {
-    if (c->n_routes >= GW_MAX_ROUTES) return;
+    if (c->n_routes >= GW_MAX_ROUTES) { warn("라우트 상한(%d) 초과 — 포트 %u 무시", GW_MAX_ROUTES, (unsigned)port); return; }
     gw_route *r = &c->routes[c->n_routes++];
     memset(r, 0, sizeof *r);
     r->pub_lo = r->pub_hi = port;
