@@ -15,10 +15,11 @@ BOOL set_ip_forwarding(DWORD v)
 
 BOOL firewall_remove(void)
 {
-    /* 규칙이 없을 때(깨끗한 VPS) 빈 결과를 Remove- 에 파이프하면 에러가 나므로,
-     * 존재할 때만 제거한다(멱등). */
-    return ps_step("$r = Get-NetFirewallRule -Group '" FW_GROUP "' -ErrorAction SilentlyContinue;"
-                   "if ($r) { $r | Remove-NetFirewallRule -ErrorAction SilentlyContinue }", "방화벽 규칙 제거");
+    /* 규칙이 없을 때(깨끗한 VPS) Get-NetFirewallRule 이 terminating 에러를 낼 수 있어
+     * (NetSecurity CIM cmdlet 특성, -ErrorAction 으로 안 눌림) 내부 try/catch 로 감싼다.
+     * 제거는 클린업이므로 실패해도 무시(best-effort). */
+    return ps_step("try { $r = Get-NetFirewallRule -Group '" FW_GROUP "' -ErrorAction SilentlyContinue;"
+                   "if ($r) { $r | Remove-NetFirewallRule -ErrorAction SilentlyContinue } } catch { }", "방화벽 규칙 제거");
 }
 
 BOOL firewall_rule(const char *name, const char *proto, const char *ports)

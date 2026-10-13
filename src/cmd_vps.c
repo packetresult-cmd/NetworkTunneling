@@ -110,11 +110,13 @@ int cmd_vps_setup(void)
     }
 
     step("Windows 방화벽");
-    if (!firewall_remove()) return 1;
+    /* 방화벽은 치명적 아님: 클라우드는 NSG 가 1차 관문이므로, 규칙 설정이 실패해도
+     * 터널·conf 생성까지는 진행한다(필요 시 NSG/수동 허용). */
+    if (!firewall_remove()) warn("기존 방화벽 규칙 제거 실패 — 계속 진행");
     snprintf(out, sizeof out, "%d", O.wgport);
-    if (!firewall_rule("ASSM Tunnel - WireGuard", "UDP", out)) return 1;
-    if (O.nudp && !firewall_rule("ASSM Tunnel - Game UDP", "UDP", udps)) return 1;
-    if (O.ntcp && !firewall_rule("ASSM Tunnel - Game TCP", "TCP", tcps)) return 1;
+    if (!firewall_rule("ASSM Tunnel - WireGuard", "UDP", out)) warn("WireGuard 방화벽 규칙 추가 실패 — NSG/수동 허용 필요할 수 있음");
+    if (O.nudp && !firewall_rule("ASSM Tunnel - Game UDP", "UDP", udps)) warn("게임 UDP 방화벽 규칙 추가 실패 — NSG/수동 허용 필요할 수 있음");
+    if (O.ntcp && !firewall_rule("ASSM Tunnel - Game TCP", "TCP", tcps)) warn("게임 TCP 방화벽 규칙 추가 실패 — NSG/수동 허용 필요할 수 있음");
 
     step("게임 PC용 설정 생성");
     /* 전체 터널: 0.0.0.0/0 대신 /1 두 개(wireguard-windows 킬스위치 회피).
