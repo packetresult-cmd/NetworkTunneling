@@ -28,6 +28,7 @@ static SOCKET udp_listener(unsigned short port)
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_addr.s_addr = INADDR_ANY; a.sin_port = htons(port);
     if (bind(s, (struct sockaddr *)&a, sizeof a) != 0) { closesocket(s); return INVALID_SOCKET; }
+    { u_long nb = 1; ioctlsocket(s, FIONBIO, &nb); }   /* 넌블록: 드레인 루프가 빈 큐에서 멈추지 않도록 */
     return s;
 }
 
@@ -97,7 +98,7 @@ int guard_run(gw_cfg *cfg)
     WSADATA wd;
     SOCKET  lu[GW_MAX_LISTEN], lt[GW_MAX_LISTEN];
     gw_route *lu_rt[GW_MAX_LISTEN], *lt_rt[GW_MAX_LISTEN];
-    unsigned short lu_port[GW_MAX_LISTEN];
+    unsigned short lu_port[GW_MAX_LISTEN], lt_port[GW_MAX_LISTEN];
     int nlu = 0, nlt = 0;
     sess_table *T;
     rl_table   *RL;
@@ -105,6 +106,7 @@ int guard_run(gw_cfg *cfg)
     int rc = 0;
 
     if (WSAStartup(MAKEWORD(2, 2), &wd)) { say(C_RED, "Winsock 초기화 실패\n"); return 1; }
+    InterlockedExchange(&g_stop, 0);   /* 재실행 대비(이전 Ctrl+C 상태 리셋) */
     SetConsoleCtrlHandler(on_ctrl, TRUE);
 
     T  = (sess_table *)malloc(sizeof *T);
@@ -124,7 +126,7 @@ int guard_run(gw_cfg *cfg)
             } else if (r->proto == IPPROTO_TCP && nlt < GW_MAX_LISTEN) {
                 SOCKET s = tcp_listener((unsigned short)p);
                 if (s == INVALID_SOCKET) { warn("TCP %u 바인드 실패", p); continue; }
-                lt[nlt] = s; lt_rt[nlt] = r; nlt++;
+                lt[nlt] = s; lt_port[nlt] = (unsigned short)p; lt_rt[nlt] = r; nlt++;
             }
         }
     }
@@ -159,14 +161,15 @@ int guard_run(gw_cfg *cfg)
                     session *s = st_find(T, ip, pt, lu_port[i], IPPROTO_UDP);
                     if (!s) {
                         if (!rl_allow_new_source(RL, ip, cfg->newsrc_per_sec, now)) break;  /* 신규소스 RL */
+                        /* 백엔드 소켓을 세션 삽입 전에 확보 → 실패해도 테이블(오픈 어드레싱) 훼손 없음 */
+                        SOCKET b = backend_socket(rt->backend_ip, rt->backend_port ? rt->backend_port : lu_port[i]);
+                        if (b == INVALID_SOCKET) break;
                         s = st_insert(T, ip, pt, lu_port[i], IPPROTO_UDP, rt, now);
-                        if (!s) break;                                   /* 테이블 포화 */
-                        s->psock = lu[i]; s->cli = from;
-                        s->bsock = backend_socket(rt->backend_ip, rt->backend_port ? rt->backend_port : lu_port[i]);
-                        if (s->bsock == INVALID_SOCKET) { s->used = 0; T->used--; break; }
+                        if (!s) { closesocket(b); break; }               /* 테이블 포화 */
+                        s->psock = lu[i]; s->cli = from; s->bsock = b;
                         bucket_init(&s->tb, cfg->src_pps, cfg->src_pps * 2);
                         const GameProto *g = proto_for(rt->game_sel);
-                        if (g && g->on_new_source && g->on_new_source(s) < 0) { closesocket(s->bsock); s->used = 0; T->used--; break; }
+                        if (g && g->on_new_source && g->on_new_source(s) < 0) continue;  /* 패킷만 드롭, 세션은 타임아웃 축출 */
                     }
                     s->last_seen_ms = now;
                     meter_in(s, rt, (size_t)n);
@@ -212,7 +215,7 @@ int guard_run(gw_cfg *cfg)
                 if (c == INVALID_SOCKET) continue;
                 tcp_arg *a = (tcp_arg *)malloc(sizeof *a);
                 if (!a) { closesocket(c); continue; }
-                a->c = c; a->port = lt_rt[i]->backend_port ? lt_rt[i]->backend_port : ntohs(from.sin_port);
+                a->c = c; a->port = lt_rt[i]->backend_port ? lt_rt[i]->backend_port : lt_port[i];
                 snprintf(a->ip, sizeof a->ip, "%s", lt_rt[i]->backend_ip);
                 HANDLE th = CreateThread(NULL, 0, tcp_relay, a, 0, NULL);
                 if (th) CloseHandle(th); else { closesocket(c); free(a); }

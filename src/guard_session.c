@@ -59,9 +59,7 @@ void st_sweep(sess_table *t, ULONGLONG now, int timeout_ms)
                 session tmp = t->slots[j];
                 t->slots[j].used = 0; t->used--;
                 session *ns = st_insert(t, tmp.ip, tmp.port, tmp.pub_port, tmp.proto, tmp.rt, tmp.last_seen_ms);
-                if (ns) { ns->state = tmp.state; ns->saw_backend_reply = tmp.saw_backend_reply; ns->tb = tmp.tb;
-                          ns->in_bytes = tmp.in_bytes; ns->out_bytes = tmp.out_bytes;
-                          ns->in_pkts = tmp.in_pkts; ns->out_pkts = tmp.out_pkts; }
+                if (ns) *ns = tmp;   /* 소켓(bsock/psock)·클라 주소 포함 전 필드 보존 */
                 j = (j + 1) % GW_MAX_SESS;
             }
         }
