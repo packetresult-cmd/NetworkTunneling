@@ -180,10 +180,10 @@ int guard_run(gw_cfg *cfg)
                     /* generic 양방향 관찰: 백엔드 응답을 본 뒤 후속 패킷 → 승격 */
                     if (s->state == ST_UNVERIFIED && s->saw_backend_reply) s->state = ST_VERIFIED;
 
-                    if (s->state == ST_VERIFIED) {
-                        if (meter_over_cap(rt)) continue;                /* 테넌트 egress cap */
-                        if (!bucket_take(&s->tb, 1.0, now)) continue;    /* 소스별 pps */
-                    }
+                    if (meter_over_cap(rt)) continue;                    /* 테넌트 egress cap */
+                    /* 소스별 pps 제한은 UNVERIFIED 에도 적용(설계의 forward_min):
+                     * 위조 소스가 세션 하나로 무제한 플러드하는 것을 막는다. */
+                    if (!bucket_take(&s->tb, 1.0, now)) continue;
                     send(s->bsock, buf, n, 0);                           /* 백엔드로(connect됨) */
                 }
             }

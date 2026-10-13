@@ -227,3 +227,32 @@ const GameProto *proto_for(const char *name);  /* 없으면 NULL → generic */
 - **IOCP 전환 시점**: 세션 수·pps가 단일 스레드 한계에 닿을 때.
 - **Windows vs 리눅스 데이터플레인 분기**: 본선 전환 비용은 BM 리스크로 기록됨([BUSINESS-MODEL](BUSINESS-MODEL.md)).
 - **콘텐츠 비열람 불변식**: per-game 모듈도 검증에 필요한 최소 바이트만 보고 저장 금지 — 코드 리뷰 체크리스트 항목으로 고정.
+
+---
+
+## 13. 구현 현황 (코드 ↔ 설계 대조)
+
+현재 레포 구현(`src/guard*.c`, `src/game_source.c`, `src/cmd_gateway.c`)과 설계의 대조. 범위는 로드맵 **C-0~C-2 코어**다.
+
+| 설계 항목 | 상태 | 비고 |
+|---|---|---|
+| 멀티테넌트 route(공개 포트→테넌트) | ✅ | `rt_match`. BYO=라우트 1개. 관리형 다중 라우트 **설정파일 로딩은 미구현** |
+| UDP 왕복 중계(세션별 백엔드 소켓) | ✅ | `guard.c` |
+| generic 양방향 관찰 승격 | ✅ | `saw_backend_reply` → VERIFIED |
+| 신규 소스 레이트리밋(/24) | ✅ | `guard_rl.c` |
+| 소스별 토큰버킷(pps) — UNVERIFIED 포함 | ✅ | **이 점검에서 UNVERIFIED 미제한 버그 발견·수정** |
+| 세션 타임아웃 축출 | ✅ | `st_sweep` |
+| TCP accept-relay(핸드셰이크 완료분만) | ✅ | 연결별 스레드 |
+| 테넌트 egress cap enforce | ✅ | `meter_over_cap` |
+| 계량: 세션·테넌트·방향 카운터 + 10초 집계 + 1시간 롤링 | ✅ | `guard_meter.c` |
+| 계량: **NIC 2지점(총유입 vs 게이트웨이)** | ❌ 미구현 | `GetIfTable2` 폴링 필요 → 공격량(a−b) 탐지 (C-2 잔여) |
+| 계량: **롤링 윈도우(최근 N초 bps/pps 급증)** | ❌ 미구현 | 누적 카운터만 (C-2 잔여) |
+| 로그 오프로드 **전송→확인→삭제 + 보관상한** | ❌ 미구현 | 컨트롤 플레인 전제 → 현재 로컬 롤링까지만 |
+| per-game **A2S airtight 강화** | 📋 인터페이스만 | `game_source`는 현재 OBSERVE(generic 위임) — C-5 |
+| SYN cookie | OS 설정 | 코드 아님(SECURITY §5, VPS OS 설정) |
+| `vps-status` 게이트웨이 통계 노출 | ❌ 미구현 | 게이트웨이가 상태를 공유 안 함 → 서비스화 후 (C-4) |
+| 관리형 멀티테넌트 설정파일 로딩 | 📋 | `cmd_gateway`는 BYO 단일 라우트만(AUTOMATION BYO 우선) |
+| enroll/agent 자동화·웹 컨트롤 플레인 | 📋 범위 밖 | [AUTOMATION-DESIGN](AUTOMATION-DESIGN.md)(별도 스택) |
+| 리눅스 데이터플레인(XDP) | 📋 | C-6 |
+
+**아직 실기(Windows VPS↔게임 PC) 동작 검증은 안 됨** — mingw-w64 크로스 빌드(경고 0)까지만 확인. 위조 UDP 드롭·왕복 승격·레이트리밋은 격리 랩 검증(§10)이 남았다.
