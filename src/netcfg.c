@@ -15,7 +15,10 @@ BOOL set_ip_forwarding(DWORD v)
 
 BOOL firewall_remove(void)
 {
-    return ps_step("Get-NetFirewallRule -Group '" FW_GROUP "' -ErrorAction SilentlyContinue | Remove-NetFirewallRule", "방화벽 규칙 제거");
+    /* 규칙이 없을 때(깨끗한 VPS) 빈 결과를 Remove- 에 파이프하면 에러가 나므로,
+     * 존재할 때만 제거한다(멱등). */
+    return ps_step("$r = Get-NetFirewallRule -Group '" FW_GROUP "' -ErrorAction SilentlyContinue;"
+                   "if ($r) { $r | Remove-NetFirewallRule -ErrorAction SilentlyContinue }", "방화벽 규칙 제거");
 }
 
 BOOL firewall_rule(const char *name, const char *proto, const char *ports)
