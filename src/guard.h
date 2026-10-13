@@ -64,6 +64,7 @@ void     st_init(sess_table *t);
 session *st_find(sess_table *t, unsigned ip, unsigned short port, unsigned short pub, int proto);
 session *st_insert(sess_table *t, unsigned ip, unsigned short port, unsigned short pub, int proto, gw_route *rt, ULONGLONG now);
 void     st_sweep(sess_table *t, ULONGLONG now, int timeout_ms);
+int      st_evict_unverified(sess_table *t, ULONGLONG now);  /* 포화 시 오래된 미검증 축출(1=성공) */
 void     bucket_init(bucket *b, double rate, double burst);
 int      bucket_take(bucket *b, double n, ULONGLONG now);   /* 1=허용, 0=제한 */
 

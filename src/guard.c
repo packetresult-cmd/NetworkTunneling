@@ -165,7 +165,11 @@ int guard_run(gw_cfg *cfg)
                         SOCKET b = backend_socket(rt->backend_ip, rt->backend_port ? rt->backend_port : lu_port[i]);
                         if (b == INVALID_SOCKET) break;
                         s = st_insert(T, ip, pt, lu_port[i], IPPROTO_UDP, rt, now);
-                        if (!s) { closesocket(b); break; }               /* 테이블 포화 */
+                        if (!s) {                                        /* 테이블 포화 */
+                            if (st_evict_unverified(T, now))             /* 오래된 미검증 축출(VERIFIED 보호) */
+                                s = st_insert(T, ip, pt, lu_port[i], IPPROTO_UDP, rt, now);
+                            if (!s) { closesocket(b); break; }           /* 전부 VERIFIED → 정상 포화, 드롭 */
+                        }
                         s->psock = lu[i]; s->cli = from; s->bsock = b;
                         bucket_init(&s->tb, cfg->src_pps, cfg->src_pps * 2);
                         const GameProto *g = proto_for(rt->game_sel);
